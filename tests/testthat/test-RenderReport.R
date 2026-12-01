@@ -141,10 +141,32 @@ test_that(".docxModernComments upgrades every comment and adds the modern-commen
 	}
 })
 
-test_that(".docxModernComments keeps existing document ids and changes nothing without comments", {
+test_that(".docxModernComments adds only the document ids settings.xml lacks", {
+	count <- function(x, tag) lengths(regmatches(x, gregexpr(paste0("<", tag, " "), x, fixed = TRUE)))
 	p <- syntheticParts(1)
-	p$settings <- '<w:settings xmlns:w="W"><w15:docId w15:val="{X}"/></w:settings>'
+
+	p$settings <- '<w:settings xmlns:w="W"><w14:docId w14:val="1"/><w15:docId w15:val="{X}"/></w:settings>'
 	expect_identical(do.call(.docxModernComments, p)$settings, p$settings)
+
+	p$settings <- '<w:settings xmlns:w="W"><w14:docId w14:val="1"/></w:settings>'  # Word 2010
+	s <- do.call(.docxModernComments, p)$settings
+	expect_equal(count(s, "w14:docId"), 1L)
+	expect_equal(count(s, "w15:docId"), 1L)
+
+	p$settings <- '<w:settings xmlns:w="W"><w15:docId w15:val="{X}"/></w:settings>'
+	s <- do.call(.docxModernComments, p)$settings
+	expect_equal(count(s, "w14:docId"), 1L)
+	expect_equal(count(s, "w15:docId"), 1L)
+})
+
+test_that(".docxModernComments changes nothing without comments, or when comments already have ids", {
+	p <- syntheticParts(2)
+	p$comments <- sub("<w:p>", '<w:p w14:paraId="0A000001" w14:textId="77777777">', p$comments, fixed = TRUE)
+	res <- do.call(.docxModernComments, p)
+	expect_equal(res$comments, 0L)
+	expect_identical(res$commentsXml, p$comments)
+	expect_identical(res$doc, p$doc)
+	expect_length(res$newParts, 0)
 
 	p0 <- syntheticParts(0)
 	res0 <- do.call(.docxModernComments, p0)
@@ -183,14 +205,16 @@ test_that(".renderOutputDirs adds every folder Quarto can write to", {
 })
 
 test_that(".projectOutputDir mirrors the input's subfolder under the project output-dir", {
+	# a project with two documents: Quarto lists both, the one rendered decides the subfolder
 	inspect <- list(project = list(dir = "C:\\p", config = list(project = list(`output-dir` = "_output")),
-																 files = list(input = "C:\\p\\sub\\r.qmd")))
-	expect_equal(.projectOutputDir(inspect), normalizePath("C:/p/_output/sub", winslash = "/", mustWork = FALSE))
-	inspect$project$files$input <- "C:\\p\\r.qmd"
-	expect_equal(.projectOutputDir(inspect), normalizePath("C:/p/_output", winslash = "/", mustWork = FALSE))
+																 files = list(input = c("C:\\p\\other.qmd", "C:\\p\\sub\\r.qmd"))))
+	expect_equal(.projectOutputDir(inspect, "C:/p/sub/r.qmd"),
+							 normalizePath("C:/p/_output/sub", winslash = "/", mustWork = FALSE))
+	expect_equal(.projectOutputDir(inspect, "C:/p/other.qmd"),
+							 normalizePath("C:/p/_output", winslash = "/", mustWork = FALSE))
 	inspect$project$config$project$`output-dir` <- NULL                 # project without output-dir
-	expect_null(.projectOutputDir(inspect))
-	expect_null(.projectOutputDir(NULL))                                 # not a project / inspect failed
+	expect_null(.projectOutputDir(inspect, "C:/p/sub/r.qmd"))
+	expect_null(.projectOutputDir(NULL, "C:/p/sub/r.qmd"))              # not a project / inspect failed
 })
 
 test_that(".rendersWord uses output_format, else the document's formats", {
@@ -317,6 +341,8 @@ test_that("renderReport repairs a report in a Quarto project with an output-dir"
 	dir.create(file.path(proj, "sub"))
 	qmd <- file.path(proj, "sub", "report.qmd")
 	file.copy(test_path("fixtures", "render-report", "report.qmd"), qmd)
+	writeLines(c("---", "title: other", "format: html", "---", "", "Another document."),
+						 file.path(proj, "other.qmd"))                           # a second project input
 
 	res <- renderReport(qmd, quiet = TRUE)
 	expect_equal(nrow(res), 1L)

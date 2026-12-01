@@ -105,7 +105,7 @@ renderReport <- function(input, ..., modernComments = TRUE) {
 
 	inspect <- .quartoInspect(input, dots$profile)
 	dirs <- .renderOutputDirs(input, dots$quarto_args, !is.null(dots$output_file),
-														.projectOutputDir(inspect))
+														.projectOutputDir(inspect, input))
 	before <- .docxSnapshot(dirs)
 	quarto::quarto_render(input, ..., as_job = FALSE)
 	after <- .docxSnapshot(dirs)
@@ -137,15 +137,15 @@ renderReport <- function(input, ..., modernComments = TRUE) {
 #'
 #' Quarto writes a project file to `<project>/<output-dir>/<subfolder of the
 #' input within the project>`.
-#' @param inspect Result of `.quartoInspect()`.
+#' @param inspect Result of `.quartoInspect()` for `input`.
+#' @param input The document being rendered (the project may have others).
 #' @return The folder, or `NULL` when `input` is not in a project with an
 #'   `output-dir`.
 #' @noRd
-.projectOutputDir <- function(inspect) {
+.projectOutputDir <- function(inspect, input) {
 	project <- inspect$project
 	od <- project$config$project[["output-dir"]]
-	input <- project$files$input
-	if (is.null(project$dir) || is.null(od) || !nzchar(od) || length(input) != 1) return(NULL)
+	if (is.null(project$dir) || is.null(od) || !nzchar(od)) return(NULL)
 	projectDir <- normalizePath(project$dir, winslash = "/", mustWork = FALSE)
 	inputDir <- dirname(normalizePath(input, winslash = "/", mustWork = FALSE))
 	sub <- if (startsWith(inputDir, paste0(projectDir, "/"))) substring(inputDir, nchar(projectDir) + 2) else ""
@@ -232,7 +232,8 @@ renderReport <- function(input, ..., modernComments = TRUE) {
 	doc <- closed$xml
 	res$cellsClosed <- closed$n
 
-	if (modernComments && has("word/comments.xml") && !has("word/commentsExtensible.xml")) {
+	modernParts <- c("word/commentsExtended.xml", "word/commentsIds.xml", "word/commentsExtensible.xml")
+	if (modernComments && has("word/comments.xml") && !any(has(modernParts))) {
 		mc <- .docxModernComments(doc = doc, comments = rd("word/comments.xml"),
 															settings = if (has("word/settings.xml")) rd("word/settings.xml"),
 															contentTypes = rd("[Content_Types].xml"),
@@ -398,14 +399,15 @@ renderReport <- function(input, ..., modernComments = TRUE) {
 #'   word/_rels/document.xml.rels.
 #' @return A list with the updated `doc`, `commentsXml`, `settings`,
 #'   `contentTypes` and `rels`, `newParts` (named by path in the package), and
-#'   the counts `paragraphIds` and `comments`. With no comments, `comments` is
-#'   0 and nothing is changed.
+#'   the counts `paragraphIds` and `comments`. With no comments, or comments
+#'   that already carry paragraph ids (written by Word, not pandoc),
+#'   `comments` is 0 and nothing is changed.
 #' @noRd
 .docxModernComments <- function(doc, comments, settings, contentTypes, rels) {
 	cm <- comments
 	blocksMatch <- gregexpr("(?s)<w:comment\\b.*?</w:comment>", cm, perl = TRUE)
 	blocks <- regmatches(cm, blocksMatch)[[1]]
-	if (!length(blocks)) {
+	if (!length(blocks) || grepl("w14:paraId=", cm, fixed = TRUE)) {
 		return(list(doc = doc, commentsXml = cm, settings = settings, contentTypes = contentTypes,
 								rels = rels, newParts = list(), paragraphIds = 0L, comments = 0L))
 	}
@@ -476,13 +478,22 @@ renderReport <- function(input, ..., modernComments = TRUE) {
 			'</w15:people>'))
 
 	# document ids in settings
-	if (!is.null(settings) && !grepl("w15:docId", settings, fixed = TRUE)) {
-		settings <- .xmlDeclareNamespaces(settings, "w:settings", c("w14", "w15", "mc"), c("w14", "w15"))
-		h <- newIds(4)                                           # 4 x 8 hex digits -> one GUID
-		guid <- paste0(h[1], "-", substr(h[2], 1, 4), "-", substr(h[2], 5, 8), "-",
-									 substr(h[3], 1, 4), "-", substr(h[3], 5, 8), h[4])
-		settings <- sub("</w:settings>", paste0('<w14:docId w14:val="', newIds(1), '"/><w15:docId w15:val="{',
-																					 guid, '}"/></w:settings>'), settings, fixed = TRUE)
+	# (each only if missing: a reference document saved by Word 2010 has w14:docId but no w15:docId)
+	if (!is.null(settings)) {
+		add <- character(0)
+		if (!grepl("<w14:docId\\b", settings, perl = TRUE)) {
+			add <- c(add, paste0('<w14:docId w14:val="', newIds(1), '"/>'))
+		}
+		if (!grepl("<w15:docId\\b", settings, perl = TRUE)) {
+			h <- newIds(4)                                         # 4 x 8 hex digits -> one GUID
+			guid <- paste0(h[1], "-", substr(h[2], 1, 4), "-", substr(h[2], 5, 8), "-",
+										 substr(h[3], 1, 4), "-", substr(h[3], 5, 8), h[4])
+			add <- c(add, paste0('<w15:docId w15:val="{', guid, '}"/>'))
+		}
+		if (length(add)) {
+			settings <- .xmlDeclareNamespaces(settings, "w:settings", c("w14", "w15", "mc"), c("w14", "w15"))
+			settings <- sub("</w:settings>", paste0(paste(add, collapse = ""), "</w:settings>"), settings, fixed = TRUE)
+		}
 	}
 
 	# content types and relationships for the new parts
