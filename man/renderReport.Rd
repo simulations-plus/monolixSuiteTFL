@@ -25,12 +25,13 @@ Invisibly, a data frame with one row per Word file post-processed:
 upgraded).
 }
 \description{
+Internal: not exported, call it as \code{monolixSuiteTFL:::renderReport()}.
+}
+\details{
 Renders \code{input} with \code{\link[quarto:quarto_render]{quarto::quarto_render()}}, then post-processes every
 Word file the render wrote so that Word opens it without a repair prompt and
 shows its comments as modern comments that can be replied to and resolved.
 The post-processing changes no content:
-}
-\details{
 \itemize{
 \item \strong{Tables.} Quarto places a cross-referenced table (a chunk with
 \code{label: tbl-...} and \code{tbl-cap}) in a layout table together with its
@@ -64,7 +65,8 @@ needs it later.
 }
 \examples{
 \dontrun{
-renderReport("Reporting/report.qmd")
-renderReport("Reporting/report.qmd", execute_params = list(final = TRUE))
+monolixSuiteTFL:::renderReport("Reporting/report.qmd")
+monolixSuiteTFL:::renderReport("Reporting/report.qmd", execute_params = list(final = TRUE))
 }
 }
+\keyword{internal}

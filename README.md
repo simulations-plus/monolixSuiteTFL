@@ -93,40 +93,13 @@ your own data frames.
 | --- | --- |
 | `styleTFL()` | Format and style a data frame as a `flextable` |
 | `getDescriptiveStatsMetrics()` | Available descriptive statistics metrics for summary tables |
-| `renderReport()` | Render a Quarto report and repair its Word output (see below) |
-
-## Quarto reports in Word
-
-Render Quarto reports that contain `styleTFL()` tables with `renderReport()`
-instead of `quarto::quarto_render()`:
-
-```r
-renderReport("report.qmd")
-```
-
-It renders the report, then repairs every Word file the render wrote:
-
-- **Tables.** Quarto puts a cross-referenced table (`label: tbl-...` with
-  `tbl-cap`) in a layout table together with its caption. When the table is a
-  flextable, the layout cell ends with the table, and Word reports the whole
-  file as corrupted. `renderReport()` closes each such cell with an empty
-  paragraph.
-- **Comments.** Pandoc writes Word comments in the classic format, which cannot
-  be replied to or resolved. `renderReport()` adds what Word needs to show them
-  as modern comments (`modernComments = FALSE` skips this).
-
-The repairs change no content, work with any `reference-doc`, and are safe to
-repeat. Other arguments are passed to `quarto::quarto_render()`, for example
-`execute_params`. The result lists, per Word file, how many cells were closed
-and comments upgraded.
 
 ## Requirements
 
 - R (>= 4.2.0)
 - A MonolixSuite installation providing `lixoftConnectors` (required at runtime; see above)
 - Imports: `ggplot2`, `dplyr`, `tidyr`, `rlang`, `purrr`, `stringr`, `tibble`, `tidyselect`
-- Suggests: `lixoftConnectors`, `flextable`, `officer`, `haven`, `readxl`, `knitr`;
-  `quarto` and `zip` for `renderReport()`
+- Suggests: `lixoftConnectors`, `flextable`, `officer`, `haven`, `readxl`, `knitr`
 
 ## License
 

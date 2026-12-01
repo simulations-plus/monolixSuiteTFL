@@ -29,6 +29,8 @@
 
 #' Render a Quarto report and repair its Word output
 #'
+#' Internal: not exported, call it as `monolixSuiteTFL:::renderReport()`.
+#'
 #' Renders `input` with [quarto::quarto_render()], then post-processes every
 #' Word file the render wrote so that Word opens it without a repair prompt and
 #' shows its comments as modern comments that can be replied to and resolved.
@@ -77,10 +79,10 @@
 #'   upgraded).
 #' @examples
 #' \dontrun{
-#' renderReport("Reporting/report.qmd")
-#' renderReport("Reporting/report.qmd", execute_params = list(final = TRUE))
+#' monolixSuiteTFL:::renderReport("Reporting/report.qmd")
+#' monolixSuiteTFL:::renderReport("Reporting/report.qmd", execute_params = list(final = TRUE))
 #' }
-#' @export
+#' @keywords internal
 renderReport <- function(input, ..., modernComments = TRUE) {
 	if (!is.character(input) || length(input) != 1 || is.na(input) || !file.exists(input) ||
 			dir.exists(input)) {
