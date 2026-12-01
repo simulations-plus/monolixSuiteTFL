@@ -7,7 +7,8 @@
 renderReport(input, ..., modernComments = TRUE)
 }
 \arguments{
-\item{input}{Path to the \code{.qmd} file.}
+\item{input}{Path to the \code{.qmd} file. A folder (a whole Quarto project) is
+not accepted.}
 
 \item{...}{Further arguments to \code{\link[quarto:quarto_render]{quarto::quarto_render()}}, for example
 \code{output_format}, \code{execute_params} or \code{quarto_args}. \code{as_job} is not
@@ -46,11 +47,13 @@ template, so a report rendered with the user's own reference document is
 repaired the same way.
 
 Only Word files written by this render are changed: files that are new or
-modified after the render, in the folder of \code{input}, the folder of
-\code{output_file} (which Quarto writes relative to the working directory), or
-the folder given with \code{--output-dir} in \code{quarto_args}. PDF and HTML outputs
-are left as they are. Rendering an already repaired file again is harmless; the counts are
-then 0.
+modified after the render, in the folders Quarto writes to -- the folder of
+\code{input}, the working directory (for \code{output_file}), the folder given with
+\code{--output-dir} in \code{quarto_args}, and the \code{output-dir} of the Quarto project
+\code{input} belongs to. PDF and HTML outputs are left as they are. If the render
+targets Word but no Word file it wrote is found, \code{renderReport()} warns
+rather than returning silently. Rendering an already repaired file again is
+harmless; the counts are then 0.
 
 The \code{.qmd} runs in its own R process, so \code{renderReport()} can be called from a
 session that has lixoftConnectors initialized. The post-processing loads the

@@ -22,7 +22,7 @@ See @tbl-cars.
 if (isTRUE(params$comment)) {
   cat('[Check the stopping distances.]{.comment-start id="1" author="Monolix Agent" date="2026-01-01T00:00:00Z"}',
       '[anchored text]{.mark}[]{.comment-end id="1"}\n\n', sep = "")
-  cat('[Second comment.]{.comment-start id="2" author="Jane Q Reviewer" date="2026-01-02T00:00:00Z"}',
+  cat('[Second comment.]{.comment-start id="2" author="Smith & Jones" date="2026-01-02T00:00:00Z"}',
       'more text[]{.comment-end id="2"}\n', sep = "")
 }
 ```

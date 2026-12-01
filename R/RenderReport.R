@@ -48,11 +48,13 @@
 #' repaired the same way.
 #'
 #' Only Word files written by this render are changed: files that are new or
-#' modified after the render, in the folder of `input`, the folder of
-#' `output_file` (which Quarto writes relative to the working directory), or
-#' the folder given with `--output-dir` in `quarto_args`. PDF and HTML outputs
-#' are left as they are. Rendering an already repaired file again is harmless; the counts are
-#' then 0.
+#' modified after the render, in the folders Quarto writes to -- the folder of
+#' `input`, the working directory (for `output_file`), the folder given with
+#' `--output-dir` in `quarto_args`, and the `output-dir` of the Quarto project
+#' `input` belongs to. PDF and HTML outputs are left as they are. If the render
+#' targets Word but no Word file it wrote is found, `renderReport()` warns
+#' rather than returning silently. Rendering an already repaired file again is
+#' harmless; the counts are then 0.
 #'
 #' The `.qmd` runs in its own R process, so `renderReport()` can be called from a
 #' session that has lixoftConnectors initialized. The post-processing loads the
@@ -61,7 +63,8 @@
 #' loaded, so initialize it before calling `renderReport()` if the same session
 #' needs it later.
 #'
-#' @param input Path to the `.qmd` file.
+#' @param input Path to the `.qmd` file. A folder (a whole Quarto project) is
+#'   not accepted.
 #' @param ... Further arguments to [quarto::quarto_render()], for example
 #'   `output_format`, `execute_params` or `quarto_args`. `as_job` is not
 #'   accepted: the render always runs in the foreground, so that the output
@@ -79,8 +82,9 @@
 #' }
 #' @export
 renderReport <- function(input, ..., modernComments = TRUE) {
-	if (!is.character(input) || length(input) != 1 || is.na(input) || !file.exists(input)) {
-		stop("'input' must be the path to an existing .qmd file.", call. = FALSE)
+	if (!is.character(input) || length(input) != 1 || is.na(input) || !file.exists(input) ||
+			dir.exists(input)) {
+		stop("'input' must be the path to an existing .qmd file, not a folder.", call. = FALSE)
 	}
 	if (!is.logical(modernComments) || length(modernComments) != 1 || is.na(modernComments)) {
 		stop("'modernComments' must be TRUE or FALSE.", call. = FALSE)
@@ -99,7 +103,9 @@ renderReport <- function(input, ..., modernComments = TRUE) {
 				 call. = FALSE)
 	}
 
-	dirs <- .renderOutputDirs(input, dots$quarto_args, dots$output_file)
+	inspect <- .quartoInspect(input, dots$profile)
+	dirs <- .renderOutputDirs(input, dots$quarto_args, !is.null(dots$output_file),
+														.projectOutputDir(inspect))
 	before <- .docxSnapshot(dirs)
 	quarto::quarto_render(input, ..., as_job = FALSE)
 	after <- .docxSnapshot(dirs)
@@ -113,26 +119,72 @@ renderReport <- function(input, ..., modernComments = TRUE) {
 	out <- if (length(rows)) do.call(rbind, rows) else
 		data.frame(file = character(0), cellsClosed = integer(0), paragraphIds = integer(0),
 							 comments = integer(0), stringsAsFactors = FALSE)
+	if (!nrow(out) && .rendersWord(inspect, dots$output_format)) {
+		warning("renderReport() found no Word file written by this render, so none was repaired. ",
+						"It looked in: ", paste(dirs, collapse = ", "), ".", call. = FALSE)
+	}
 	invisible(out)
+}
+
+#' `quarto::quarto_inspect()` of `input`, or `NULL` if it fails
+#' @noRd
+.quartoInspect <- function(input, profile = NULL) {
+	tryCatch(quarto::quarto_inspect(input, profile = profile, quiet = TRUE),
+					 error = function(e) NULL)
+}
+
+#' Output folder of the Quarto project `input` belongs to
+#'
+#' Quarto writes a project file to `<project>/<output-dir>/<subfolder of the
+#' input within the project>`.
+#' @param inspect Result of `.quartoInspect()`.
+#' @return The folder, or `NULL` when `input` is not in a project with an
+#'   `output-dir`.
+#' @noRd
+.projectOutputDir <- function(inspect) {
+	project <- inspect$project
+	od <- project$config$project[["output-dir"]]
+	input <- project$files$input
+	if (is.null(project$dir) || is.null(od) || !nzchar(od) || length(input) != 1) return(NULL)
+	projectDir <- normalizePath(project$dir, winslash = "/", mustWork = FALSE)
+	inputDir <- dirname(normalizePath(input, winslash = "/", mustWork = FALSE))
+	sub <- if (startsWith(inputDir, paste0(projectDir, "/"))) substring(inputDir, nchar(projectDir) + 2) else ""
+	normalizePath(file.path(.resolvePath(od, projectDir), sub), winslash = "/", mustWork = FALSE)
+}
+
+#' Whether a render targets Word
+#'
+#' From `output_format` when given (other than "all"), else from the formats
+#' Quarto reports for the document. `FALSE` when neither is known.
+#' @noRd
+.rendersWord <- function(inspect, output_format = NULL) {
+	if (!is.null(output_format) && !identical(output_format, "all")) {
+		return(any(grepl("docx", output_format, fixed = TRUE)))
+	}
+	any(vapply(inspect$formats, function(f) identical(f$pandoc$to, "docx"), logical(1)))
+}
+
+#' `path` resolved against `base` unless it is absolute
+#' @noRd
+.resolvePath <- function(path, base) {
+	if (grepl("^(/|\\\\|[A-Za-z]:|~)", path)) path.expand(path) else file.path(base, path)
 }
 
 #' Folders a render of `input` writes its outputs to
 #'
-#' The folder of `input`; the folder of `output_file`, which Quarto resolves
-#' against the working directory, not the folder of `input`; and the folder
-#' given with `--output-dir` in `quarto_args` (relative to the folder of
-#' `input`).
+#' The folder of `input`; the working directory when `output_file` is given
+#' (Quarto writes it there, and accepts only a file name, no path); the folder
+#' given with `--output-dir X` or `--output-dir=X` in `quarto_args` (relative to
+#' the folder of `input`); and the project output folder.
 #' @noRd
-.renderOutputDirs <- function(input, quarto_args = NULL, output_file = NULL) {
+.renderOutputDirs <- function(input, quarto_args = NULL, outputFile = FALSE, projectOutputDir = NULL) {
 	base <- dirname(normalizePath(input, winslash = "/", mustWork = TRUE))
 	dirs <- base
-	if (!is.null(output_file)) dirs <- c(dirs, dirname(file.path(getwd(), output_file)))
-	i <- match("--output-dir", quarto_args)
-	if (!is.na(i) && i < length(quarto_args)) {
-		od <- quarto_args[[i + 1]]
-		if (!grepl("^(/|[A-Za-z]:|~)", od)) od <- file.path(base, od)
-		dirs <- c(dirs, od)
-	}
+	if (outputFile) dirs <- c(dirs, getwd())
+	args <- as.character(quarto_args)
+	i <- which(args == "--output-dir")
+	od <- c(args[i[i < length(args)] + 1], sub("^--output-dir=", "", grep("^--output-dir=", args, value = TRUE)))
+	dirs <- c(dirs, vapply(od, .resolvePath, character(1), base = base, USE.NAMES = FALSE), projectOutputDir)
 	unique(normalizePath(dirs, winslash = "/", mustWork = FALSE))
 }
 
@@ -280,16 +332,58 @@ renderReport <- function(input, ..., modernComments = TRUE) {
 #' @noRd
 .docxIdGenerator <- function(used = character(0)) {
 	nextId <- 0x10000000
+	# ids are handed out in increasing order, so only the ids already in the
+	# document can collide; candidates are drawn in batches (linear time)
 	function(n) {
 		out <- character(0)
 		while (length(out) < n) {
-			nextId <<- nextId + 1
-			id <- sprintf("%08X", nextId)
-			if (!id %in% used) out <- c(out, id)
+			need <- n - length(out)
+			cand <- sprintf("%08X", nextId + seq_len(need))
+			nextId <<- nextId + need
+			out <- c(out, cand[!cand %in% used])
 		}
-		used <<- c(used, out)
 		out
 	}
+}
+
+#' Decode the XML character references and predefined entities in `x`
+#' @noRd
+.xmlUnescape <- function(x) {
+	m <- gregexpr("&#(x[0-9A-Fa-f]+|[0-9]+);", x, perl = TRUE)
+	regmatches(x, m) <- lapply(regmatches(x, m), function(refs) {
+		code <- sub("^&#(.*);$", "\\1", refs)
+		hex <- startsWith(code, "x")
+		num <- ifelse(hex, strtoi(substring(code, 2), 16L), strtoi(code, 10L))
+		vapply(num, intToUtf8, character(1))
+	})
+	for (e in list(c("&lt;", "<"), c("&gt;", ">"), c("&quot;", "\""), c("&apos;", "'"), c("&amp;", "&"))) {
+		x <- gsub(e[1], e[2], x, fixed = TRUE)
+	}
+	x
+}
+
+#' Escape `x` for use in an XML attribute value
+#' @noRd
+.xmlEscapeAttr <- function(x) {
+	x <- gsub("&", "&amp;", x, fixed = TRUE)
+	x <- gsub("<", "&lt;", x, fixed = TRUE)
+	x <- gsub(">", "&gt;", x, fixed = TRUE)
+	gsub("\"", "&quot;", x, fixed = TRUE)
+}
+
+#' Initials for a comment author, as an escaped attribute value
+#'
+#' The first letter or digit of each word of the author's name; words without
+#' one ("&", "-") are skipped.
+#' @param author The `w:author` attribute value, still XML-escaped.
+#' @noRd
+.commentInitials <- function(author) {
+	words <- strsplit(trimws(.xmlUnescape(author)), "\\s+")[[1]]
+	first <- vapply(words, function(w) {
+		m <- regmatches(w, regexpr("[[:alnum:]]", w))
+		if (length(m)) m else ""
+	}, character(1), USE.NAMES = FALSE)
+	.xmlEscapeAttr(toupper(paste(first, collapse = "")))
 }
 
 #' Upgrade classic Word comments to modern comments
@@ -345,8 +439,7 @@ renderReport <- function(input, ..., modernComments = TRUE) {
 		authors[i] <- a
 		dates[i] <- if (identical(d, b)) "2000-01-01T00:00:00Z" else d
 		if (!grepl("^<w:comment [^>]*w:initials=", b, perl = TRUE)) {
-			ini <- toupper(paste(substr(strsplit(a, "\\s+")[[1]], 1, 1), collapse = ""))
-			b <- sub("^<w:comment ", paste0('<w:comment w:initials="', ini, '" '), b)
+			b <- sub("^<w:comment ", paste0('<w:comment w:initials="', .commentInitials(a), '" '), b)
 		}
 		p <- gregexpr("<w:p(?=[ >])", b, perl = TRUE)[[1]]
 		if (p[1] > 0) {

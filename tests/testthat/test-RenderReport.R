@@ -56,6 +56,29 @@ test_that(".docxIdGenerator returns unique 8-digit ids below 0x80000000, skippin
 	ids <- c(gen(3), gen(2))
 	expect_equal(ids, c("10000002", "10000004", "10000005", "10000006", "10000007"))
 	expect_true(all(strtoi(ids, 16L) < 0x80000000))
+	expect_length(gen(0), 0)
+})
+
+test_that(".docxIdGenerator takes linear time for many ids", {
+	used <- sprintf("%08X", 0x10000000 + seq(1, 1e5, by = 2))  # every other id already taken
+	gen <- .docxIdGenerator(used)
+	elapsed <- system.time(ids <- c(gen(5e4), gen(5e4)))[["elapsed"]]
+	expect_lt(elapsed, 5)
+	expect_length(ids, 1e5)
+	expect_equal(anyDuplicated(ids), 0L)
+	expect_false(any(ids %in% used))
+})
+
+# --- comment initials ----------------------------------------------------------
+
+test_that(".commentInitials decodes the escaped author and escapes the initials", {
+	expect_equal(.commentInitials("Monolix Agent"), "MA")
+	expect_equal(.commentInitials("Smith &amp; Jones"), "SJ")         # "&" is not a word with a letter
+	expect_equal(.commentInitials("&#xC9;mile &#90;ola"), "ÉZ")  # character references
+	expect_equal(.commentInitials("O&apos;Brien - Lee"), "OL")
+	expect_equal(.commentInitials(""), "")
+	expect_equal(.xmlEscapeAttr("a&b<\"c\">"), "a&amp;b&lt;&quot;c&quot;&gt;")
+	expect_equal(.xmlUnescape("&lt;&amp;lt;&gt;"), "<&lt;>")        # &amp; decoded last
 })
 
 # --- .docxModernComments -------------------------------------------------------
@@ -64,7 +87,7 @@ syntheticParts <- function(nComments = 2) {
 	comment <- function(i, author) sprintf(
 		'<w:comment w:id="%d" w:author="%s" w:date="2026-01-0%dT00:00:00Z"><w:p><w:r><w:t>c%d</w:t></w:r></w:p><w:p><w:r><w:t>end</w:t></w:r></w:p></w:comment>',
 		i, author, i, i)
-	authors <- c("Monolix Agent", "Jane Q Reviewer", "Monolix Agent")
+	authors <- c("Monolix Agent", "Jane Q Reviewer", "Smith &amp; Jones", "Monolix Agent")
 	list(
 		doc = '<w:document xmlns:w="W"><w:body><w:p><w:r/></w:p><w:p w14:paraId="10000001"><w:pPr/></w:p><w:p/></w:body></w:document>',
 		comments = paste0('<w:comments xmlns:w="W">',
@@ -76,28 +99,30 @@ syntheticParts <- function(nComments = 2) {
 }
 
 test_that(".docxModernComments upgrades every comment and adds the modern-comment parts", {
-	p <- syntheticParts(3)
+	p <- syntheticParts(4)
 	res <- do.call(.docxModernComments, p)
 
-	expect_equal(res$comments, 3L)
+	expect_equal(res$comments, 4L)
 	expect_equal(res$paragraphIds, 1L)                     # <w:p> without id; <w:p/> and the one with an id are left
 	expect_match(res$doc, '<w:p w14:paraId="[0-9A-F]{8}" w14:textId="[0-9A-F]{8}"><w:r/>', perl = TRUE)
 	expect_match(res$doc, 'mc:Ignorable="w14"', fixed = TRUE)
 
 	# the paraId goes on the last paragraph of each comment, and is listed in the new parts
 	pids <- regmatches(res$commentsXml, gregexpr('(?<=w14:paraId=")[0-9A-F]{8}', res$commentsXml, perl = TRUE))[[1]]
-	expect_length(pids, 3)
+	expect_length(pids, 4)
 	expect_false("10000001" %in% pids)                     # already used in the body
 	expect_match(res$commentsXml, '<w:p w14:paraId="[0-9A-F]{8}" w14:textId="77777777"><w:r><w:t>end', perl = TRUE)
 	expect_match(res$commentsXml, 'w:initials="MA"', fixed = TRUE)
 	expect_match(res$commentsXml, 'w:initials="JQR"', fixed = TRUE)
+	expect_match(res$commentsXml, 'w:initials="SJ"', fixed = TRUE)  # no bare "&" from "Smith &amp; Jones"
 
 	expect_setequal(names(res$newParts), c("word/commentsExtended.xml", "word/commentsIds.xml",
 																				 "word/commentsExtensible.xml", "word/people.xml"))
 	for (id in pids) expect_match(res$newParts[["word/commentsExtended.xml"]], id, fixed = TRUE)
 	expect_match(res$newParts[["word/commentsExtensible.xml"]], 'w16cex:dateUtc="2026-01-02T00:00:00Z"', fixed = TRUE)
 	people <- res$newParts[["word/people.xml"]]
-	expect_equal(lengths(regmatches(people, gregexpr("<w15:person ", people, fixed = TRUE))), 2L)  # unique authors
+	expect_equal(lengths(regmatches(people, gregexpr("<w15:person ", people, fixed = TRUE))), 3L)  # 4 comments, 3 unique authors
+	expect_match(people, 'w15:author="Smith &amp; Jones"', fixed = TRUE)  # kept escaped
 
 	expect_match(res$settings, "<w15:docId w15:val=\"\\{[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\\}\"/>", perl = TRUE)
 	for (part in c("commentsExtended", "commentsIds", "commentsExtensible", "people")) {
@@ -135,16 +160,48 @@ test_that("renderReport validates its arguments", {
 	qmd <- withr::local_tempfile(fileext = ".qmd", lines = "---\ntitle: x\n---")
 	expect_error(renderReport(qmd, modernComments = NA), "TRUE or FALSE")
 	expect_error(renderReport(qmd, as_job = TRUE), "foreground")
+	expect_error(renderReport(dirname(qmd)), "not a folder")   # a project folder is not accepted
 })
 
-test_that(".renderOutputDirs adds the --output-dir folder relative to the input", {
+test_that(".renderOutputDirs adds every folder Quarto can write to", {
 	d <- withr::local_tempdir()
 	qmd <- file.path(d, "r.qmd"); writeLines("", qmd)
-	dirs <- .renderOutputDirs(qmd, c("--output-dir", "out"))
-	expect_length(dirs, 2)
-	expect_equal(dirs[1], normalizePath(d, winslash = "/"))
-	expect_equal(dirs[2], file.path(dirs[1], "out"))
-	expect_equal(.renderOutputDirs(qmd), dirs[1])
+	base <- normalizePath(d, winslash = "/")
+	expect_equal(.renderOutputDirs(qmd), base)
+
+	# --output-dir in both forms, relative to the input's folder
+	expect_equal(.renderOutputDirs(qmd, c("--output-dir", "out")), c(base, file.path(base, "out")))
+	expect_equal(.renderOutputDirs(qmd, "--output-dir=out2"), c(base, file.path(base, "out2")))
+
+	# output_file goes to the working directory
+	wd <- withr::local_tempdir()
+	withr::local_dir(wd)
+	expect_equal(.renderOutputDirs(qmd, outputFile = TRUE), c(base, normalizePath(wd, winslash = "/")))
+
+	# the project output folder
+	expect_equal(.renderOutputDirs(qmd, projectOutputDir = "C:/p/_output/sub"), c(base, "C:/p/_output/sub"))
+})
+
+test_that(".projectOutputDir mirrors the input's subfolder under the project output-dir", {
+	inspect <- list(project = list(dir = "C:\\p", config = list(project = list(`output-dir` = "_output")),
+																 files = list(input = "C:\\p\\sub\\r.qmd")))
+	expect_equal(.projectOutputDir(inspect), normalizePath("C:/p/_output/sub", winslash = "/", mustWork = FALSE))
+	inspect$project$files$input <- "C:\\p\\r.qmd"
+	expect_equal(.projectOutputDir(inspect), normalizePath("C:/p/_output", winslash = "/", mustWork = FALSE))
+	inspect$project$config$project$`output-dir` <- NULL                 # project without output-dir
+	expect_null(.projectOutputDir(inspect))
+	expect_null(.projectOutputDir(NULL))                                 # not a project / inspect failed
+})
+
+test_that(".rendersWord uses output_format, else the document's formats", {
+	docx <- list(formats = list(docx = list(pandoc = list(to = "docx"))))
+	html <- list(formats = list(html = list(pandoc = list(to = "html"))))
+	expect_true(.rendersWord(docx))
+	expect_false(.rendersWord(html))
+	expect_false(.rendersWord(docx, output_format = "html"))
+	expect_true(.rendersWord(html, output_format = "monolixsuite-docx"))
+	expect_true(.rendersWord(docx, output_format = "all"))
+	expect_false(.rendersWord(NULL))
 })
 
 # --- renderReport: end to end with Quarto ---------------------------------------
@@ -253,10 +310,34 @@ test_that("renderReport repairs an output_file, which Quarto writes to the worki
 	expectRepairedDocx(res$file, comments = 2)
 })
 
+test_that("renderReport repairs a report in a Quarto project with an output-dir", {
+	skipUnlessQuarto()
+	proj <- withr::local_tempdir()
+	writeLines(c("project:", "  type: default", "  output-dir: _output"), file.path(proj, "_quarto.yml"))
+	dir.create(file.path(proj, "sub"))
+	qmd <- file.path(proj, "sub", "report.qmd")
+	file.copy(test_path("fixtures", "render-report", "report.qmd"), qmd)
+
+	res <- renderReport(qmd, quiet = TRUE)
+	expect_equal(nrow(res), 1L)
+	expect_equal(res$file, normalizePath(file.path(proj, "_output", "sub", "report.docx"), winslash = "/"))
+	expect_equal(res$cellsClosed, 1L)
+	expectRepairedDocx(res$file, comments = 2)
+})
+
+test_that("renderReport warns when a Word render leaves no file it can find", {
+	skipUnlessQuarto()
+	qmd <- localFixture()
+	elsewhere <- withr::local_tempdir()
+	local_mocked_bindings(.renderOutputDirs = function(...) normalizePath(elsewhere, winslash = "/"))
+	expect_warning(res <- renderReport(qmd, quiet = TRUE), "found no Word file")
+	expect_equal(nrow(res), 0L)
+})
+
 test_that("renderReport leaves non-Word outputs alone", {
 	skipUnlessQuarto()
 	qmd <- localFixture()
-	res <- renderReport(qmd, output_format = "html", quiet = TRUE)
+	expect_no_warning(res <- renderReport(qmd, output_format = "html", quiet = TRUE))
 	expect_equal(nrow(res), 0L)
 	expect_true(file.exists(sub("\\.qmd$", ".html", qmd)))
 })
