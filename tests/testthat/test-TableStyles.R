@@ -45,6 +45,24 @@ test_that(".generateAutoFootnotes emits source and time-deviation footnotes", {
 	expect_length(both, 2)
 })
 
+test_that(".generateAutoFootnotes shows only the stored sources, never looks them up", {
+	# if the footnote looked up the running script, this name would appear
+	local_mocked_bindings(.getRScriptPath = function() "running_script.R")
+
+	# no source attributes -> no source footnote (not the running script)
+	expect_equal(.generateAutoFootnotes(list(table_type = "x")), character(0))
+
+	# only one source stored -> only that line
+	proj_only <- .generateAutoFootnotes(list(project_source = "proj.mlxtran"))
+	expect_equal(proj_only, "Project source: proj.mlxtran")
+	script_only <- .generateAutoFootnotes(list(r_source = "script.R"))
+	expect_equal(script_only, "Script source: script.R")
+
+	# empty or NA attributes give no line (used to print "Project source: " / "NA")
+	expect_equal(.generateAutoFootnotes(list(project_source = "", r_source = NA_character_)),
+							 character(0))
+})
+
 test_that(".add_section_headers inserts headers for model-building tables, passes others through", {
 	mb <- data.frame(Run = paste("Model", 1:3), Step = c("Base", "Forward", "Forward"),
 									 LL = c(1, 2, 3), stringsAsFactors = FALSE)
