@@ -64,6 +64,52 @@ test_that("plotQQStandardizedRandomEffects shows no shape key when points are co
 })
 
 ################################################################################
+# plotAbsIWRESScatterPlot() style, axis title, footnote
+################################################################################
+test_that("plotAbsIWRESScatterPlot default preferences match .tflPlotDefaults()", {
+	prefs <- eval(formals(plotAbsIWRESScatterPlot)$preferences)
+	for (k in c("point", "censored", "empPercentile", "predPercentile", "outlier"))
+		expect_equal(prefs[[k]], .tflPlotDefaults()[[k]], info = k)
+})
+
+test_that("plotAbsIWRESScatterPlot has a real x-axis title for a single x-axis", {
+	withr::local_options(TFLMonolixSuite.verbose = FALSE)
+	.ensureProjectLoaded(mono_project_1)
+
+	# one x-axis: regular axis title, no facet strip
+	p_time <- suppressMessages(plotAbsIWRESScatterPlot(xaxis = "time"))
+	expect_equal(p_time$labels$x, "Time")
+	expect_s3_class(p_time$facet, "FacetNull")
+	p_pred <- suppressMessages(plotAbsIWRESScatterPlot(xaxis = "prediction"))
+	expect_equal(p_pred$labels$x, "Individual predictions")
+	expect_equal((p_pred + ggplot2::xlab("IPRED (mg/L)"))$labels$x, "IPRED (mg/L)")
+
+	# one x-axis with a split: facets by split only
+	p_split <- suppressMessages(plotAbsIWRESScatterPlot(xaxis = "time", stratify = list(split = "WEIGHT")))
+	expect_equal(p_split$labels$x, "Time")
+	expect_s3_class(p_split$facet, "FacetGrid")
+	expect_no_error(suppressMessages(ggplot2::ggplot_build(p_split)))
+
+	# both x-axes: one panel per x-axis, labelled by strips
+	p_both <- suppressMessages(plotAbsIWRESScatterPlot())
+	expect_s3_class(p_both$facet, "FacetWrap")
+	expect_null(p_both$labels$x)
+})
+
+test_that("plotAbsIWRESScatterPlot footnote and legend use the report wording", {
+	withr::local_options(TFLMonolixSuite.verbose = FALSE)
+	.ensureProjectLoaded(mono_project_1)
+
+	p <- suppressMessages(plotAbsIWRESScatterPlot(xaxis = "time",
+																								settings = list(footnote = TRUE, legend = TRUE)))
+	expect_match(p$labels$caption, "^Project source: ")
+
+	shapes <- ggplot2::ggplot_build(p)$plot$scales$get_scales("shape")$get_labels()
+	expect_true("Observed data" %in% shapes)
+	expect_false("Censored Data" %in% shapes)   # sentence case, like "Observed data"
+})
+
+################################################################################
 # Stratification by an occasion in a project without covariates
 # (fixture: doseIntervals_as_Occ, occasion DOSE_OCC from Data Formatting, no
 #  covariates; no results needed for the stratification helpers)

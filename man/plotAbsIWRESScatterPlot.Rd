@@ -14,13 +14,13 @@ plotAbsIWRESScatterPlot(
     FALSE, outlierDots = FALSE, outlierAreas = FALSE, spline = FALSE, binLimits = FALSE,
     linearInterpolation = TRUE, legend = FALSE, grid = TRUE, footnote = FALSE, ncol = 4L),
   stratify = list(),
-  preferences = list(point = list(color = "#4682B4", size = 1.5), empPercentile =
-    list(color = "#1F78B4", linewidth = 0.7), predPercentile = list(color = "#000000",
-    linewidth = 0.7, linetype = "dashed"), predInterval = list(medianFill = "#FF0000",
+  preferences = list(point = list(color = "#4682B4", size = 1), empPercentile =
+    list(color = "#4682B4", linewidth = 0.5), predPercentile = list(color = "#000000",
+    linewidth = 0.5, linetype = "dashed"), predInterval = list(medianFill = "#FF0000",
     medianAlpha = 0.2, outerFill = "#0080FF", outerAlpha = 0.3), outlier = list(color =
-    "#E31A1C", size = 2), outlierArea = list(fill = "#E31A1C", alpha = 0.5), censored =
-    list(color = "#984EA3", size = 1.5), spline = list(color = "#eba213", linewidth =
-    0.8), binLimit = list(color = "#E31A1C", 
+    "#FF0000", size = 2), outlierArea = list(fill = "#E31A1C", alpha = 0.5), censored =
+    list(color = "#D44242", size = 1), spline = list(color = "#eba213", linewidth = 0.8),
+    binLimit = list(color = "#E31A1C", 
      linewidth = 0.6, linetype = "solid"))
 )
 }
@@ -92,9 +92,9 @@ spanning each bin (default TRUE).}
 \item{grid}{(logical) add (TRUE) / remove (FALSE) plot grid
 (default TRUE).}
 \item{footnote}{(logical) If TRUE add a footnote below the plot (and
-below the legend) giving the Monolix project directory and the R script
-path, styled like the table footers (small, italic, left-aligned)
-(default FALSE).}
+below the legend) giving the project (\code{Project source:}) and the
+script (\code{Script source:}) the plot comes from, styled like the
+table footers (small, italic, left-aligned) (default FALSE).}
 \item{ncol}{(integer) number of columns for the x-axis facets when no
 split is applied (default 4).}
 }}
@@ -127,7 +127,10 @@ individual ids to display, e.g. \code{list(ids = c("101-01","101-02"))}.}
 }}
 
 \item{preferences}{(optional) List of visual preferences. Each element is a
-list of the aesthetics for one plot component:
+list of the aesthetics for one plot component. The defaults of
+\code{point}, \code{censored}, \code{empPercentile}, \code{predPercentile}
+and \code{outlier} are those of the lixoftConnectors residual plots, so the
+plot can be combined with them in one figure.
 \describe{
 \item{point}{Observed |IWRES| dots: \code{color}, \code{size}.}
 \item{censored}{Censored (BLQ) dots: \code{color}, \code{size}.}
@@ -167,6 +170,11 @@ of \code{n} i.i.d. \code{|N(0, 1)|} draws per bin. Censoring is read from the
 interpreted dataset (\code{getInterpretedData}) and joined to the residuals by
 id and time; with \code{censoring = "simulated"} the BLQ residuals are drawn
 from the distribution truncated to the censoring interval.
+
+With a single \code{xaxis}, the plot has a regular x-axis title
+("Time" or "Individual predictions"), which can be changed with
+\code{+ ggplot2::xlab()}, e.g. to add the unit. With both x-axes, the plot
+has one panel per x-axis, each labelled below its axis.
 }
 \examples{
 \dontrun{

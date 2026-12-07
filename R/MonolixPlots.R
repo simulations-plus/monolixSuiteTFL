@@ -1128,15 +1128,18 @@ plotQQStandardizedRandomEffects <- function(parameters  = NULL,
 #'     \item{grid}{(logical) add (TRUE) / remove (FALSE) plot grid
 #'       (default TRUE).}
 #'     \item{footnote}{(logical) If TRUE add a footnote below the plot (and
-#'       below the legend) giving the Monolix project directory and the R script
-#'       path, styled like the table footers (small, italic, left-aligned)
-#'       (default FALSE).}
+#'       below the legend) giving the project (\code{Project source:}) and the
+#'       script (\code{Script source:}) the plot comes from, styled like the
+#'       table footers (small, italic, left-aligned) (default FALSE).}
 #'     \item{ncol}{(integer) number of columns for the x-axis facets when no
 #'       split is applied (default 4).}
 #'   }
 #'
 #' @param preferences (optional) List of visual preferences. Each element is a
-#'   list of the aesthetics for one plot component:
+#'   list of the aesthetics for one plot component. The defaults of
+#'   \code{point}, \code{censored}, \code{empPercentile}, \code{predPercentile}
+#'   and \code{outlier} are those of the lixoftConnectors residual plots, so the
+#'   plot can be combined with them in one figure.
 #'   \describe{
 #'     \item{point}{Observed |IWRES| dots: \code{color}, \code{size}.}
 #'     \item{censored}{Censored (BLQ) dots: \code{color}, \code{size}.}
@@ -1189,6 +1192,11 @@ plotQQStandardizedRandomEffects <- function(parameters  = NULL,
 #' interpreted dataset (\code{getInterpretedData}) and joined to the residuals by
 #' id and time; with \code{censoring = "simulated"} the BLQ residuals are drawn
 #' from the distribution truncated to the censoring interval.
+#'
+#' With a single \code{xaxis}, the plot has a regular x-axis title
+#' ("Time" or "Individual predictions"), which can be changed with
+#' \code{+ ggplot2::xlab()}, e.g. to add the unit. With both x-axes, the plot
+#' has one panel per x-axis, each labelled below its axis.
 #'
 #' @return A ggplot object.
 #'
@@ -1254,14 +1262,16 @@ plotAbsIWRESScatterPlot <- function(
 		ncol             = 4L),
 	stratify = list(),
 	preferences = list(
-		point          = list(color = "#4682B4", size = 1.5),
-		empPercentile  = list(color = "#1F78B4", linewidth = 0.7),
-		predPercentile = list(color = "#000000", linewidth = 0.7, linetype = "dashed"),
+		# point, censored, empPercentile, predPercentile, outlier: same values as
+		# .tflPlotDefaults() (the lixoftConnectors style), checked by a test
+		point          = list(color = "#4682B4", size = 1),
+		empPercentile  = list(color = "#4682B4", linewidth = 0.5),
+		predPercentile = list(color = "#000000", linewidth = 0.5, linetype = "dashed"),
 		predInterval   = list(medianFill = "#FF0000", medianAlpha = 0.2,
 													outerFill  = "#0080FF", outerAlpha  = 0.3),
-		outlier        = list(color = "#E31A1C", size = 2),
+		outlier        = list(color = "#FF0000", size = 2),
 		outlierArea    = list(fill = "#E31A1C", alpha = 0.5),
-		censored       = list(color = "#984EA3", size = 1.5),
+		censored       = list(color = "#D44242", size = 1),
 		spline         = list(color = "#eba213", linewidth = 0.8),
 		binLimit       = list(color = "#E31A1C", linewidth = 0.6, linetype = "solid"))){
 
@@ -1505,14 +1515,23 @@ plotAbsIWRESScatterPlot <- function(
 		lt_col[L_BINLIM] <- preferences$binLimit$color
 	}
 
-	# faceting: xaxis labels placed BELOW the panels, at the axis, with nice titles
-	xaxis_lab <- ggplot2::labeller(xaxis = c(time = "Time", prediction = "Individual predictions"))
-	if (has_split)
-		p <- p + ggplot2::facet_grid(split ~ xaxis, scales = facet_scales, switch = "x",
-												labeller = xaxis_lab)
-	else
-		p <- p + ggplot2::facet_wrap(~ xaxis, ncol = settings$ncol, scales = facet_scales,
-												strip.position = "bottom", labeller = xaxis_lab)
+	# faceting. One x-axis: a real x-axis title (so `+ xlab()` can change it, e.g.
+	# to add the unit) and facets only for the split. Two x-axes: one panel per
+	# x-axis, each labelled by a strip BELOW the panel, at the axis.
+	xaxis_titles <- c(time = "Time", prediction = "Individual predictions")
+	single_x     <- length(xaxis) == 1L
+	if (single_x) {
+		if (has_split)
+			p <- p + ggplot2::facet_grid(split ~ ., scales = facet_scales)
+	} else {
+		xaxis_lab <- ggplot2::labeller(xaxis = xaxis_titles)
+		if (has_split)
+			p <- p + ggplot2::facet_grid(split ~ xaxis, scales = facet_scales, switch = "x",
+													labeller = xaxis_lab)
+		else
+			p <- p + ggplot2::facet_wrap(~ xaxis, ncol = settings$ncol, scales = facet_scales,
+													strip.position = "bottom", labeller = xaxis_lab)
+	}
 
 	# scales: stratification colour (if any) + shape + linetype legends
 	if (has_color) {
@@ -1541,14 +1560,15 @@ plotAbsIWRESScatterPlot <- function(
 		p <- p + ggplot2::scale_fill_manual(values = fill_val, name = NULL, breaks = names(fill_val),
 															 guide = ggplot2::guide_legend(order = 3))
 
+	axis_line <- ggplot2::element_line(color = "black", linewidth = .tflPlotDefaults()$axisLinewidth)
 	p <- p +
-		ggplot2::labs(x = NULL, y = "|IWRES|") +
+		ggplot2::labs(x = if (single_x) xaxis_titles[[xaxis]] else NULL, y = "|IWRES|") +
 		base_theme +
 		ggplot2::theme(legend.position  = if (settings$legend) "bottom" else "none",
 					legend.box       = "vertical",     # stack the guides vertically
 					legend.direction = "vertical",     # stack keys within each guide
-					axis.line        = ggplot2::element_line(color = "black"),  # theme_minimal omits axes
-					axis.ticks       = ggplot2::element_line(color = "black"),
+					axis.line        = axis_line,      # theme_minimal omits axes
+					axis.ticks       = axis_line,
 					strip.placement  = "outside",      # xaxis strip sits below the axis
 					strip.background  = ggplot2::element_blank())
 
@@ -1556,14 +1576,10 @@ plotAbsIWRESScatterPlot <- function(
 	# the flextable footers (small, italic, left-aligned). Uses plot.caption so it
 	# stays at the bottom even if the legend is later moved (e.g. to the right).
 	if (isTRUE(settings$footnote)) {
-		proj <- tryCatch(lixoftConnectors::getProjectSettings()$directory,
-										 error = function(e) NULL)
-		rsrc <- tryCatch(.getRScriptPath(), error = function(e) NULL)
-		lines <- c(if (!is.null(proj) && nzchar(proj)) paste0("Monolix project: ", proj),
-							 if (!is.null(rsrc) && nzchar(rsrc)) paste0("R source: ", rsrc))
-		if (length(lines))
+		caption <- .sourceCaption()
+		if (!is.null(caption))
 			p <- p +
-				ggplot2::labs(caption = paste(lines, collapse = "\n")) +
+				ggplot2::labs(caption = caption) +
 				ggplot2::theme(plot.caption = ggplot2::element_text(size = 7, face = "italic", hjust = 0))
 	}
 
