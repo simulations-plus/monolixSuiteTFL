@@ -277,6 +277,102 @@
 	panels
 }
 
+# goodness-of-fit panel keys, in the default order (4 rows x 2 columns)
+.gofPanelKeys <- c("obsVsPred", "obsVsPredLog", "pwresTime", "pwresPred",
+									 "iwresTime", "iwresPred", "absIwresTime", "absIwresPred")
+
+#' Goodness-of-fit panels
+#'
+#' The goodness-of-fit panels of a model, in the order given by `panels`.
+#' The default order fills a 4 x 2 page (`.assemblePages(ncol = 2, nrow = 4)`):
+#'
+#' | key | panel | plot function |
+#' |---|---|---|
+#' | `obsVsPred`    | observations vs individual predictions | `plotObservationsVsPredictions()` |
+#' | `obsVsPredLog` | the same, log-log | `plotObservationsVsPredictions()` |
+#' | `pwresTime`    | PWRES vs time | `plotResidualsScatterPlot()` |
+#' | `pwresPred`    | PWRES vs population predictions | `plotResidualsScatterPlot()` |
+#' | `iwresTime`    | IWRES vs time | `plotResidualsScatterPlot()` |
+#' | `iwresPred`    | IWRES vs individual predictions | `plotResidualsScatterPlot()` |
+#' | `absIwresTime` | \|IWRES\| vs time | `plotAbsIWRESScatterPlot()` |
+#' | `absIwresPred` | \|IWRES\| vs individual predictions | `plotAbsIWRESScatterPlot()` |
+#'
+#' @param panels Panel keys (see table), in the order of the panels.
+#' @param timeUnit,concUnit Units for the axis titles, e.g. `"h"` and
+#'   `"mg/L"`. `NULL`: no unit.
+#' @param percentiles If `TRUE` (default), the residual panels show the
+#'   empirical and the predicted percentiles.
+#' @param nbBins Number of bins for the percentiles, the same in all residual
+#'   panels (default 10, the lixoftConnectors default).
+#' @param outliers If `TRUE`, the residual panels mark the bins whose empirical
+#'   percentile is outside its prediction interval (default `FALSE`: the
+#'   monolixSuiteTFL plot cannot draw the connector's marker yet).
+#' @param obsName Observation to plot. `NULL`: the first observation.
+#' @param settings,preferences One list per plot type, each merged over the
+#'   defaults: `list(obsVsPred = list(...), residuals = list(...),
+#'   absIwres = list(...))`. The plot functions accept different settings, so
+#'   one list for all panels is not possible. Default settings: `grid = FALSE`,
+#'   `legend = TRUE`; residual panels also percentiles, bins and outliers from
+#'   the arguments above. The log-log panel always has log axes.
+#' @param stratify Merged and passed to all panels.
+#'
+#' @return A list of ggplots, one per key in `panels`.
+#' @noRd
+.plotGOFPanels <- function(panels = .gofPanelKeys, timeUnit = NULL, concUnit = NULL,
+													 percentiles = TRUE, nbBins = 10, outliers = FALSE,
+													 obsName = NULL, settings = list(), stratify = list(),
+													 preferences = list()) {
+	.checkLixoftConnectors(requireInitialized = TRUE)
+	panels <- match.arg(panels, .gofPanelKeys, several.ok = TRUE)
+	types  <- c("obsVsPred", "residuals", "absIwres")
+	for (arg in c("settings", "preferences")) {
+		bad <- setdiff(names(get(arg)), types)
+		if (length(bad))
+			stop("`", arg, "` takes one list per plot type (", paste(types, collapse = ", "),
+					 "), not: ", paste(bad, collapse = ", "), call. = FALSE)
+	}
+
+	xTime  <- .withUnit("Time", timeUnit)
+	xIpred <- .withUnit("Individual predictions", concUnit)
+	xPpred <- .withUnit("Population predictions", concUnit)
+
+	base  <- list(grid = FALSE, legend = TRUE)
+	resid <- c(base, list(empPercentiles = percentiles, predPercentiles = percentiles,
+												outlierDots = outliers, outlierAreas = FALSE,
+												binsSettings = list(is.fixedNbBins = TRUE, nbBins = nbBins)))
+	st <- list(obsVsPred = .panelArgs(base, settings$obsVsPred),
+						 residuals = .panelArgs(resid, settings$residuals),
+						 absIwres  = .panelArgs(c(resid, list(footnote = FALSE)), settings$absIwres))
+	pr    <- function(type) .panelArgs(user = preferences[[type]])
+	strat <- .panelArgs(user = stratify)
+
+	obsVsPred <- function(log)
+		lixoftConnectors::plotObservationsVsPredictions(
+			obsName = obsName, settings = .panelArgs(st$obsVsPred, fixed = list(xlog = log, ylog = log)),
+			preferences = pr("obsVsPred"), stratify = strat)
+	resPlot <- function(res, x)
+		lixoftConnectors::plotResidualsScatterPlot(
+			obsName = obsName, residuals = res, xaxis = x, settings = st$residuals,
+			preferences = pr("residuals"), stratify = strat)
+	absPlot <- function(x)
+		plotAbsIWRESScatterPlot(obsName = obsName, xaxis = x, settings = st$absIwres,
+														preferences = pr("absIwres"), stratify = strat)
+
+	make <- function(key) switch(key,
+		obsVsPred    = obsVsPred(FALSE) +
+			ggplot2::labs(x = xIpred, y = .withUnit("Observations", concUnit)),
+		obsVsPredLog = obsVsPred(TRUE) +
+			ggplot2::labs(x = .withUnit("log(Individual predictions)", concUnit),
+										y = .withUnit("log(Observations)", concUnit)),
+		pwresTime    = resPlot("pop",   "time")       + ggplot2::xlab(xTime),
+		pwresPred    = resPlot("pop",   "prediction") + ggplot2::xlab(xPpred),
+		iwresTime    = resPlot("indiv", "time")       + ggplot2::xlab(xTime),
+		iwresPred    = resPlot("indiv", "prediction") + ggplot2::xlab(xIpred),
+		absIwresTime = absPlot("time")                + ggplot2::xlab(xTime),
+		absIwresPred = absPlot("prediction")          + ggplot2::xlab(xIpred))
+	lapply(panels, make)
+}
+
 ################################################################################
 # Page assembly
 ################################################################################
