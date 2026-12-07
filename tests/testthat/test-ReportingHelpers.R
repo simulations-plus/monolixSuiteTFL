@@ -1,4 +1,5 @@
-# Tests for R/ReportingHelpers.R. Plain ggplots only: no Monolix project needed.
+# Tests for R/ReportingHelpers.R. Plain ggplots, no Monolix project needed,
+# except for the panel builders (section "panel builders", test project PK_run01).
 
 .legendPlot <- function(data = mtcars) {
 	ggplot2::ggplot(data, ggplot2::aes(wt, mpg, colour = factor(cyl))) + ggplot2::geom_point()
@@ -55,6 +56,58 @@ test_that("sourceCaption builds the project and script lines", {
 	expect_equal(.sourceCaption("p", ""), "Project source: p")
 	expect_equal(.sourceCaption(NA_character_, "s"), "Script source: s")
 	expect_null(.sourceCaption("", ""))
+})
+
+################################################################################
+# panel builders (need the test project)
+
+# lixoftConnectors plots write chart data into the project's results folder,
+# so the builders are tested on a temporary copy: the repository stays clean.
+.localProjectCopy <- function(env = parent.frame()) {
+	src <- "test-projects/monolix"
+	dir <- withr::local_tempdir(.local_envir = env)
+	file.copy(file.path(src, c("PK_run01.mlxtran", "data_totDrug.csv")), dir)
+	file.copy(file.path(src, "PK_run01"), dir, recursive = TRUE)
+	file.path(dir, "PK_run01.mlxtran")
+}
+
+.yTrans <- function(p) {
+	b <- suppressWarnings(suppressMessages(ggplot2::ggplot_build(p)))
+	b$layout$panel_scales_y[[1]]$trans$name
+}
+
+test_that(".plotIndividualFitPanels returns one panel per subject and scale", {
+	withr::local_options(TFLMonolixSuite.verbose = FALSE)
+	.ensureProjectLoaded(.localProjectCopy())
+	ids <- as.character(lixoftConnectors::getEstimatedIndividualParameters()[[1]]$id)[1:2]
+
+	panels <- suppressWarnings(.plotIndividualFitPanels(ids, timeUnit = "h", concUnit = "mg/L"))
+	expect_length(panels, 4)
+	expect_true(all(vapply(panels, inherits, logical(1), what = "ggplot")))
+	# order: subject 1 lin, subject 1 log, subject 2 lin, subject 2 log
+	expect_equal(vapply(panels, .yTrans, character(1)),
+							 c("identity", "log-10", "identity", "log-10"))
+	# axis titles with units; analyte defaults to the observation name
+	expect_equal(panels[[1]]$labels$x, "Time (h)")
+	expect_equal(panels[[1]]$labels$y, "DV (mg/L)")
+})
+
+test_that(".plotIndividualFitPanels merges settings and checks ids", {
+	withr::local_options(TFLMonolixSuite.verbose = FALSE)
+	.ensureProjectLoaded(.localProjectCopy())
+	id <- as.character(lixoftConnectors::getEstimatedIndividualParameters()[[1]]$id)[1]
+
+	one <- suppressWarnings(.plotIndividualFitPanels(id, analyte = "Drug", scales = "semilog"))
+	expect_length(one, 1)
+	expect_equal(.yTrans(one[[1]]), "log-10")
+	expect_equal(one[[1]]$labels$y, "Drug")                          # no unit given
+
+	# user settings override the builder defaults
+	own <- suppressWarnings(.plotIndividualFitPanels(id, scales = "linear",
+																									 settings = list(ylab = "My label")))
+	expect_equal(own[[1]]$labels$y, "My label")
+
+	expect_error(.plotIndividualFitPanels(c(id, "nope")), "Unknown subject id\\(s\\): nope")
 })
 
 ################################################################################
