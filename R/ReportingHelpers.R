@@ -1,0 +1,329 @@
+# Helpers for PRESENTING results in a report: theme and palette, source
+# footnotes, page assembly of multi-panel figures and report (Quarto) glue.
+# Functions that generate or retrieve analysis objects live in the other files.
+# All functions are internal for now (not exported).
+#
+# Sections: theme & palette -> source caption -> page assembly -> report glue.
+
+################################################################################
+# Theme & palette
+################################################################################
+
+#' Report theme for TFL figures
+#'
+#' Theme elements shared by every figure of a report: font family and sizes,
+#' axis lines and ticks, and the style of the source footnote. Add it to a
+#' single plot with `+`, or to all panels of an assembled page with `&` (this is
+#' done by `.assemblePages()`).
+#'
+#' The axis lines are set on the most specific theme elements
+#' (`axis.line.x.bottom`, `axis.line.y.left`), because the lixoftConnectors
+#' plots set those elements themselves (linewidth 0.15) and would otherwise keep
+#' a thinner axis than the monolixSuiteTFL plots.
+#'
+#' @param font Font family of all text.
+#' @param base Base font size in points. Axis and legend text use `base - 1`,
+#'   titles `base + 1`.
+#'
+#' @return A `ggplot2::theme()` object (not a complete theme, so the theme of
+#'   each plot is modified, not replaced).
+#' @noRd
+.reportTheme <- function(font = "Arial", base = 9) {
+	axisLine <- ggplot2::element_line(colour = "black", linewidth = 0.3)
+	ggplot2::theme(
+		text               = ggplot2::element_text(family = font, size = base),
+		plot.title         = ggplot2::element_text(size = base + 1, face = "bold"),
+		axis.text          = ggplot2::element_text(size = base - 1),
+		legend.text        = ggplot2::element_text(size = base - 1),
+		axis.line.x.bottom = axisLine,
+		axis.line.y.left   = axisLine,
+		axis.ticks         = axisLine,
+		plot.caption       = ggplot2::element_text(size = 7, face = "italic", hjust = 0)
+	)
+}
+
+#' Colour palette for stratified plots
+#'
+#' Colour-blind safe palette (Paul Tol) for groups in stratified plots. Pass it
+#' to the lixoftConnectors plots as `stratify$colors`, e.g.
+#' `stratify = list(color = "DOSE", colors = .tflPalette(2))`. Do not add a
+#' `scale_colour_*()` to a lixoftConnectors plot instead: the plot maps its own
+#' colour values, and a new scale shows these values in the legend.
+#'
+#' @param n Number of colours. `NULL` returns the full palette (12 colours).
+#'   More than 12 colours are recycled, with a warning.
+#'
+#' @return A character vector of hex colours.
+#' @noRd
+.tflPalette <- function(n = NULL) {
+	pal <- c("#4477AA", "#EE6677", "#228833", "#CCBB44", "#66CCEE", "#AA3377",
+					 "#BBBBBB", "#EE7733", "#0077BB", "#009988", "#CC3311", "#33BBEE")
+	if (is.null(n)) return(pal)
+	if (!is.numeric(n) || length(n) != 1 || is.na(n) || n < 0)
+		stop("`n` must be a single non-negative number.", call. = FALSE)
+	if (n > length(pal))
+		warning(".tflPalette() has ", length(pal), " colours; ", n,
+						" were requested, so colours are recycled.", call. = FALSE)
+	rep_len(pal, n)
+}
+
+#' Default style of the monolixSuiteTFL plots
+#'
+#' The values the lixoftConnectors plots use, so that monolixSuiteTFL plots
+#' placed next to them in one figure look the same: observations `#4682B4`,
+#' censored observations `#D44242`, points of size 1, lines of width 0.5.
+#'
+#' @return A named list of preference lists, in the format of the
+#'   `preferences` arguments of the monolixSuiteTFL plot functions.
+#' @noRd
+.tflPlotDefaults <- function() {
+	list(
+		point              = list(color = "#4682B4", size = 1),
+		censored           = list(color = "#D44242", size = 1),
+		empPercentile      = list(color = "#4682B4", linewidth = 0.5),
+		predPercentile     = list(color = "#000000", linewidth = 0.5, linetype = "dashed"),
+		outlier            = list(color = "#FF0000", size = 2),
+		identityLine       = list(color = "#000000", linewidth = 0.5),
+		confidenceInterval = list(color = "#000000", linewidth = 0.5, linetype = "dashed"),
+		axisLinewidth      = 0.3
+	)
+}
+
+#' Axis label with unit
+#'
+#' @param label Axis label.
+#' @param unit Unit, or `NULL`/`NA`/`""` for none.
+#' @return `"label (unit)"`, or `label` when there is no unit.
+#' @noRd
+.withUnit <- function(label, unit = NULL) {
+	if (is.null(unit) || length(unit) == 0 || is.na(unit[1]) || !nzchar(unit[1])) return(label)
+	paste0(label, " (", unit[1], ")")
+}
+
+################################################################################
+# Source caption
+################################################################################
+
+#' Source footnote for figures and tables
+#'
+#' The single place where the source footnote of figures and tables is built:
+#' `Project source: <project>` and `Script source: <script>`, one per line.
+#' `.assemblePages()` adds it to every page by default. Use it directly for a
+#' single plot (`+ labs(caption = .sourceCaption())`) or as a footnote of a
+#' table.
+#'
+#' @param projectSource Project the object is based on. Default (`NULL`): the
+#'   directory of the project currently loaded in lixoftConnectors.
+#' @param scriptSource Script that produced the object. Default (`NULL`): the
+#'   script being run, sourced or rendered (for a Quarto report, the `.qmd`).
+#'
+#' @return A single string with the lines separated by `"\n"`, or `NULL` when
+#'   neither source is known.
+#' @noRd
+.sourceCaption <- function(projectSource = NULL, scriptSource = NULL) {
+	if (is.null(projectSource) && requireNamespace("lixoftConnectors", quietly = TRUE))
+		projectSource <- tryCatch(suppressMessages(lixoftConnectors::getProjectSettings()$directory),
+															error = function(e) NULL)
+	if (is.null(scriptSource))
+		scriptSource <- tryCatch(.getRScriptPath(), error = function(e) NULL)
+	ok <- function(x) !is.null(x) && length(x) == 1 && !is.na(x) && nzchar(x)
+	lines <- c(if (ok(projectSource)) paste0("Project source: ", projectSource),
+						 if (ok(scriptSource))  paste0("Script source: ", scriptSource))
+	if (!length(lines)) return(NULL)
+	paste(lines, collapse = "\n")
+}
+
+################################################################################
+# Page assembly
+################################################################################
+
+# aesthetics that can produce a legend
+.legendAesthetics <- c("colour", "fill", "shape", "linetype", "linewidth", "size", "alpha")
+
+#' Remove all legends from a panel
+#' @param p A ggplot.
+#' @return `p` without legend guides.
+#' @noRd
+.noLegend <- function(p) {
+	p + ggplot2::guides(colour = "none", fill = "none", shape = "none", linetype = "none",
+											linewidth = "none", size = "none", alpha = "none")
+}
+
+#' Number of legend entries a panel draws
+#'
+#' Counts, over all scales with a legend, the distinct values the layers
+#' actually draw. Scales whose legend is switched off (scale guide, `guides()`
+#' or `legend.position = "none"`) are not counted. Used by `.assemblePages()`
+#' with `legendFrom = "auto"` to keep the most complete legend.
+#'
+#' @param p A ggplot.
+#' @return An integer; 0 when the plot cannot be built.
+#' @noRd
+.legendSize <- function(p) {
+	if (!inherits(p, "ggplot")) return(0L)
+	if (identical(p$theme$legend.position, "none")) return(0L)
+	b <- tryCatch(suppressMessages(suppressWarnings(ggplot2::ggplot_build(p))),
+								error = function(e) NULL)
+	if (is.null(b)) return(0L)
+	plotGuides <- tryCatch(p$guides$guides, error = function(e) NULL)
+	off <- function(aes) {
+		g <- plotGuides[[aes]]
+		!is.null(g) && (identical(g, "none") || inherits(g, "GuideNone"))
+	}
+	n <- 0L
+	for (sc in b$plot$scales$scales) {
+		aes <- intersect(sc$aesthetics, .legendAesthetics)
+		if (!length(aes)) next
+		if (identical(sc$guide, "none") || inherits(sc$guide, "GuideNone") ||
+				any(vapply(aes, off, logical(1)))) next
+		used <- unique(unlist(lapply(b$data, function(d) unlist(d[intersect(sc$aesthetics, names(d))]))))
+		n <- n + length(used)
+	}
+	n
+}
+
+#' Column header on a panel
+#' @param p A ggplot.
+#' @param txt Header text.
+#' @return `p` with `txt` as its centred title.
+#' @noRd
+.colHeader <- function(p, txt) {
+	p + ggplot2::ggtitle(txt) + ggplot2::theme(plot.title = ggplot2::element_text(hjust = 0.5))
+}
+
+#' Fill a page with empty panels
+#' @param pp List of panels of one page.
+#' @param perPage Number of panels per page.
+#' @return `pp`, completed with `patchwork::plot_spacer()` up to `perPage`.
+#' @noRd
+.padPage <- function(pp, perPage) {
+	if (length(pp) >= perPage) return(pp)
+	c(pp, rep(list(patchwork::plot_spacer()), perPage - length(pp)))
+}
+
+#' Assemble panels into report pages
+#'
+#' One assembly function for every multi-panel figure of a report: individual
+#' fits over several pages, a goodness-of-fit grid, random-effect correlations,
+#' or a single faceted plot such as the QQ-plots. Panels are placed row by row
+#' in a grid of `ncol` x `nrow` per page. Every page gets
+#' * one legend, at the bottom and horizontal, taken from one panel;
+#' * the same panel size: when the figure needs several pages, the last page is
+#'   filled with empty panels;
+#' * the column headers on its first row, when given;
+#' * the report theme and the source footnote.
+#'
+#' The default is no title in the figure: in a report, the heading above the
+#' figure is its title.
+#'
+#' @param panels A list of ggplots, or a single ggplot (e.g. a faceted plot,
+#'   assembled with `ncol = 1, nrow = 1`).
+#' @param ncol,nrow Grid of panels per page.
+#' @param legendFrom Which panel of each page provides the legend:
+#'   `"auto"` (default) takes the panel with the most legend entries, a number
+#'   takes that panel (position on the page), `NULL` shows no legend.
+#' @param colHeaders Optional column headers (e.g.
+#'   `c("Linear scale", "Semi-log scale")`), shown on the first row of every
+#'   page. Recycled over the columns.
+#' @param shareAxisTitles If `TRUE`, identical axis titles are shown once per
+#'   page instead of on every panel.
+#' @param title Optional title shown on every page.
+#' @param footnote `TRUE` (default) adds `.sourceCaption()`, `FALSE` adds no
+#'   footnote, a string is used as the footnote.
+#' @param theme Theme added to all panels, default `.reportTheme()`.
+#'
+#' @return A list of pages, each a patchwork object. Print one page with
+#'   `pages[[1]]`; print all pages of a report with `.printPages()`.
+#' @noRd
+.assemblePages <- function(panels, ncol = 2, nrow = 3, legendFrom = "auto",
+													 colHeaders = NULL, shareAxisTitles = FALSE, title = NULL,
+													 footnote = TRUE, theme = .reportTheme()) {
+	if (inherits(panels, "ggplot")) panels <- list(panels)
+	if (!is.list(panels) || !length(panels) ||
+			!all(vapply(panels, inherits, logical(1), what = "ggplot")))
+		stop("`panels` must be a ggplot or a non-empty list of ggplots.", call. = FALSE)
+	for (a in c("ncol", "nrow")) {
+		v <- get(a)
+		if (!is.numeric(v) || length(v) != 1 || is.na(v) || v < 1)
+			stop("`", a, "` must be a single number >= 1.", call. = FALSE)
+	}
+	if (!is.null(legendFrom) && !identical(legendFrom, "auto") &&
+			!(is.numeric(legendFrom) && length(legendFrom) == 1 && !is.na(legendFrom) && legendFrom >= 1))
+		stop("`legendFrom` must be \"auto\", a panel number or NULL.", call. = FALSE)
+
+	caption <- if (isTRUE(footnote)) .sourceCaption()
+						 else if (is.character(footnote)) paste(footnote, collapse = "\n")
+						 else NULL
+
+	perPage <- ncol * nrow
+	idx     <- split(seq_along(panels), ceiling(seq_along(panels) / perPage))
+	pages   <- lapply(idx, function(ii) {
+		pp <- panels[ii]
+		if (!is.null(colHeaders))
+			for (k in seq_len(min(ncol, length(pp))))
+				pp[[k]] <- .colHeader(pp[[k]], colHeaders[(k - 1) %% length(colHeaders) + 1])
+		keep <- if (is.null(legendFrom)) 0L
+						else if (identical(legendFrom, "auto")) which.max(vapply(pp, .legendSize, numeric(1)))
+						else min(legendFrom, length(pp))
+		pp <- Map(function(p, k) if (k == keep) p else .noLegend(p), pp, seq_along(pp))
+		if (length(panels) > perPage) pp <- .padPage(pp, perPage)
+		layout <- patchwork::plot_layout(ncol = ncol, guides = "collect",
+																		 axis_titles = if (shareAxisTitles) "collect" else "keep")
+		(patchwork::wrap_plots(pp) + layout +
+				patchwork::plot_annotation(title = title, caption = caption)) &
+			theme &
+			ggplot2::theme(legend.position = "bottom", legend.direction = "horizontal")
+	})
+	unname(pages)
+}
+
+################################################################################
+# Report glue
+################################################################################
+
+#' Print the pages of a figure in a Quarto report
+#'
+#' Prints every page returned by `.assemblePages()`, with a page break between
+#' pages but not after the last one. The chunk needs the option
+#' `results: asis`, and should have no `fig-cap` or `fig-` label (they would
+#' turn the pages into sub-figures).
+#'
+#' @param pages A list of pages from `.assemblePages()` (or any list of plots).
+#' @param pageBreak Markup written between pages. The default is the Quarto
+#'   page-break shortcode.
+#'
+#' @return `pages`, invisibly.
+#' @noRd
+.printPages <- function(pages, pageBreak = "{{< pagebreak >}}") {
+	if (inherits(pages, "ggplot")) pages <- list(pages)
+	for (k in seq_along(pages)) {
+		print(pages[[k]])
+		if (k < length(pages)) cat("\n\n", pageBreak, "\n\n", sep = "")
+	}
+	invisible(pages)
+}
+
+#' Text area of a Word reference document
+#'
+#' Width and height of the text area (page size minus margins) of a `.docx`
+#' file, e.g. the `reference-doc` of a Quarto report. Use it as the basis of the
+#' figure sizes: a figure wider than the text area is shrunk by Word, together
+#' with its fonts.
+#'
+#' Requires the officer package. In a report, load monolixSuiteTFL before
+#' officer (officer loads zip, which must be loaded after lixoftConnectors is
+#' initialized).
+#'
+#' @param referenceDocx Path to the `.docx` file.
+#'
+#' @return A named numeric vector `c(width = , height = )` in inches.
+#' @noRd
+.getDocxTextArea <- function(referenceDocx) {
+	if (!requireNamespace("officer", quietly = TRUE))
+		stop(".getDocxTextArea() requires the officer package.", call. = FALSE)
+	if (!is.character(referenceDocx) || length(referenceDocx) != 1 || !file.exists(referenceDocx))
+		stop("Reference document not found: ", referenceDocx, call. = FALSE)
+	d <- officer::docx_dim(officer::read_docx(referenceDocx))
+	c(width  = unname(d$page["width"]  - d$margins["left"] - d$margins["right"]),
+		height = unname(d$page["height"] - d$margins["top"]  - d$margins["bottom"]))
+}
