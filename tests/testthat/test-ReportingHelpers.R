@@ -199,6 +199,33 @@ test_that(".plotGOFPanels selects panels and passes bins to both packages", {
 	expect_error(.plotGOFPanels(panels = "nope"))
 })
 
+test_that(".plotRandomEffectsVsCovariatePanels returns one panel per parameter and covariate", {
+	withr::local_options(TFLMonolixSuite.verbose = FALSE)
+	.ensureProjectLoaded(.localProjectCopy())
+	covPanels <- function(...) suppressWarnings(suppressMessages(.plotRandomEffectsVsCovariatePanels(...)))
+	xlab <- function(p) as.character(p$labels$x)
+	ylab <- function(p) deparse(p$labels$y)
+
+	# PK_run01: 4 random effects; covariates AGE, HEIGHT, WEIGHT (continuous), DOSE, SEX (categorical)
+	all <- covPanels()
+	expect_length(all, 4 * 5)
+	expect_true(all(vapply(all, inherits, logical(1), what = "ggplot")))
+
+	# type filter; order: for each parameter, all covariates
+	cont <- covPanels(parameters = c("V", "Cl"), type = "continuous")
+	expect_equal(vapply(cont, xlab, character(1)), rep(c("AGE", "HEIGHT", "WEIGHT"), 2))
+	expect_equal(vapply(cont, ylab, character(1)),
+							 rep(c("expression(eta[V])", "expression(eta[Cl])"), each = 3))
+	expect_length(covPanels(type = "categorical"), 4 * 2)
+
+	# explicit covariates, in the given order, with units where given
+	sel <- covPanels(parameters = "V", covariates = c("WEIGHT", "SEX"), covariateUnits = c(WEIGHT = "kg"))
+	expect_equal(vapply(sel, xlab, character(1)), c("WEIGHT (kg)", "SEX"))
+
+	expect_error(.plotRandomEffectsVsCovariatePanels(parameters = "nope"), "No random effect")
+	expect_error(.plotRandomEffectsVsCovariatePanels(covariates = "nope"), "Unknown covariate\\(s\\): nope")
+})
+
 ################################################################################
 # page assembly internals
 
