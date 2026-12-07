@@ -159,12 +159,12 @@
 	utils::modifyList(utils::modifyList(defaults, user %||% list()), fixed)
 }
 
-#' Parameters with a random effect
+#' params with a random effect
 #'
-#' Individual parameters with inter-individual variability (random effect at
+#' Individual params with inter-individual variability (random effect at
 #' the subject level) in the loaded Monolix project, in model order.
 #'
-#' @return A character vector of parameter names, e.g. `c("ka", "V", "Cl")`.
+#' @return A character vector of param names, e.g. `c("ka", "V", "Cl")`.
 #' @noRd
 .randomEffectParameters <- function() {
 	vm <- lixoftConnectors::getIndividualParameterModel()$variability$id
@@ -233,15 +233,15 @@
 #' triangle of the correlation matrix: (2, 1), (3, 1), (3, 2), (4, 1), ...
 #' Assemble them with `.assemblePages()`, e.g. 2 x 3 per page.
 #'
-#' @param parameters Parameters whose random effects are plotted, in this
-#'   order. `NULL` (default): all parameters with a random effect.
-#' @param triangle `"lower"` (default): the later parameter on the y-axis,
+#' @param parameters params whose random effects are plotted, in this
+#'   order. `NULL` (default): all params with a random effect.
+#' @param triangle `"lower"` (default): the later param on the y-axis,
 #'   e.g. eta(ka) vs eta(Tlag); `"upper"`: the axes swapped.
 #' @param settings,stratify,preferences Lists merged over the defaults and
 #'   passed to `lixoftConnectors::plotRandomEffectsCorrelation()`. Default
 #'   settings: `grid = FALSE`, `legend = TRUE`.
 #'
-#' @return A list of ggplots, `n * (n - 1) / 2` long for `n` parameters.
+#' @return A list of ggplots, `n * (n - 1) / 2` long for `n` params.
 #' @noRd
 .plotRandomEffectsCorrelationPanels <- function(parameters = NULL,
 																								triangle = c("lower", "upper"),
@@ -371,6 +371,78 @@
 		absIwresTime = absPlot("time")                + ggplot2::xlab(xTime),
 		absIwresPred = absPlot("prediction")          + ggplot2::xlab(xIpred))
 	lapply(panels, make)
+}
+
+#' Random effects vs covs panels
+#'
+#' 1 panel per RE and cov: a scatter plot for a continuous
+#' cov, a boxplot for a categorical. Order: for each param, all
+#' covs --> with `ncol` = nb of covs, every row of the page is
+#' 1 param.  lixoftConnectors draws several pairs as one combined grob
+#' (not a ggplot), which `.assemblePages()` cannot arrange; --> 1 call per
+#' pair.
+#'
+#' @param parameters params whose random effects are plotted. `NULL`
+#'   (default): all params with a random effect.
+#' @param covariates covs, in this order. `NULL` (default): all
+#'   covs of the types in `type`.
+#' @param type cov types used when `covariates` is `NULL`:
+#'   `"continuous"`, `"categorical"`, or both (default).
+#' @param covariateUnits Named units for the x-axis titles, e.g.
+#'   `c(WT = "kg", AGE = "years")`. covs without a unit get none.
+#' @param settings,stratify,preferences Lists merged over the defaults and
+#'   passed to `lixoftConnectors::plotParametersVsCovariates()`. Default
+#'   settings: `grid = FALSE`, `legend = TRUE`. `parameterType` is always
+#'   `"randomEffect"`.
+#'
+#' @return A list of ggplots, `length(parameters) * length(covariates)` long.
+#' @noRd
+.plotRandomEffectsVsCovariatePanels <- function(parameters     = NULL,
+																								covariates     = NULL,
+																								type           = c("continuous", "categorical"),
+																								covariateUnits = NULL,
+																								settings       = list(),
+																								stratify       = list(),
+																								preferences    = list()) {
+	.checkLixoftConnectors(requireInitialized = TRUE)
+	type <- match.arg(type, c("continuous", "categorical"), several.ok = TRUE)
+
+	withRE     <- .randomEffectParameters()
+	parameters <- if (is.null(parameters)) withRE else as.character(parameters)
+	unknown    <- setdiff(parameters, withRE)
+	if (length(unknown))
+		stop("No random effect for parameter(s): ", paste(unknown, collapse = ", "),
+				 ". Parameters with a random effect: ", paste(withRE, collapse = ", "), call. = FALSE)
+
+	covTypes <- unlist(lixoftConnectors::getCovariateInformation()$type)
+	if (is.null(covariates)) {
+		covariates <- names(covTypes)[covTypes %in% type]
+		if (!length(covariates))
+			stop("The project has no ", paste(type, collapse = " or "), " covariates.", call. = FALSE)
+	} else {
+		covariates <- as.character(covariates)
+		unknown    <- setdiff(covariates, names(covTypes))
+		if (length(unknown))
+			stop("Unknown covariate(s): ", paste(unknown, collapse = ", "),
+					 ". Covariates: ", paste(names(covTypes), collapse = ", "), call. = FALSE)
+	}
+
+	defaults <- list(grid = FALSE, legend = TRUE)
+	fixed    <- list(parameterType = "randomEffect")
+	panels   <- list()
+	for (par in parameters) {
+		for (cv in covariates) {
+			p <- lixoftConnectors::plotParametersVsCovariates(
+				parameters  = par,
+				covariates  = cv,
+				settings    = .panelArgs(defaults, settings, fixed),
+				preferences = .panelArgs(user = preferences),
+				stratify    = .panelArgs(user = stratify))
+			unit <- if (cv %in% names(covariateUnits)) covariateUnits[[cv]] else NULL
+			panels[[length(panels) + 1L]] <- p + ggplot2::xlab(.withUnit(cv, unit))
+		}
+	}
+	panels
 }
 
 ################################################################################
