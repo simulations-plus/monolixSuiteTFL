@@ -59,8 +59,22 @@ test_that("sourceCaption builds the project and script lines", {
 })
 
 ################################################################################
-# panel builders (need the test project)
+# panel builders
 
+test_that(".panelArgs merges defaults < user < fixed", {
+	expect_equal(.panelArgs(list(grid = FALSE, legend = TRUE), list(grid = TRUE), list(ylog = TRUE)),
+							 list(grid = TRUE, legend = TRUE, ylog = TRUE))
+	# the user cannot override a fixed value
+	expect_equal(.panelArgs(list(), list(ylog = FALSE), list(ylog = TRUE)), list(ylog = TRUE))
+	# nested lists are merged, NULL user list = no change
+	expect_equal(.panelArgs(user = list(individualSelection = list(ids = "1", x = 1)),
+													fixed = list(individualSelection = list(ids = "2"))),
+							 list(individualSelection = list(ids = "2", x = 1)))
+	expect_equal(.panelArgs(list(a = 1), NULL), list(a = 1))
+	expect_equal(.panelArgs(), list())
+})
+
+# the tests below need the test project.
 # lixoftConnectors plots write chart data into the project's results folder,
 # so the builders are tested on a temporary copy: the repository stays clean.
 .localProjectCopy <- function(env = parent.frame()) {
@@ -106,8 +120,41 @@ test_that(".plotIndividualFitPanels merges settings and checks ids", {
 	own <- suppressWarnings(.plotIndividualFitPanels(id, scales = "linear",
 																									 settings = list(ylab = "My label")))
 	expect_equal(own[[1]]$labels$y, "My label")
+	# ylog is set by `scales`, not by the user
+	fixed <- suppressWarnings(.plotIndividualFitPanels(id, scales = "linear",
+																										 settings = list(ylog = TRUE)))
+	expect_equal(.yTrans(fixed[[1]]), "identity")
 
 	expect_error(.plotIndividualFitPanels(c(id, "nope")), "Unknown subject id\\(s\\): nope")
+})
+
+test_that(".randomEffectParameters lists the parameters with a random effect", {
+	withr::local_options(TFLMonolixSuite.verbose = FALSE)
+	.ensureProjectLoaded(.localProjectCopy())
+	expect_equal(.randomEffectParameters(), c("Tlag", "ka", "V", "Cl"))
+})
+
+test_that(".plotRandomEffectsCorrelationPanels returns one panel per pair", {
+	withr::local_options(TFLMonolixSuite.verbose = FALSE)
+	.ensureProjectLoaded(.localProjectCopy())
+	axes <- function(p) c(x = deparse(p$labels$x), y = deparse(p$labels$y))
+
+	# 4 parameters -> 6 pairs, lower triangle: (ka, Tlag), (V, Tlag), (V, ka), ...
+	all <- suppressWarnings(.plotRandomEffectsCorrelationPanels())
+	expect_length(all, 6)
+	expect_true(all(vapply(all, inherits, logical(1), what = "ggplot")))
+	expect_equal(axes(all[[1]]), c(x = "expression(eta[Tlag])", y = "expression(eta[ka])"))
+	expect_equal(axes(all[[3]]), c(x = "expression(eta[ka])",   y = "expression(eta[V])"))
+
+	# selected parameters, in the given order; upper triangle swaps the axes
+	sel <- suppressWarnings(.plotRandomEffectsCorrelationPanels(c("V", "Cl", "ka")))
+	expect_length(sel, 3)
+	expect_equal(axes(sel[[1]]), c(x = "expression(eta[V])", y = "expression(eta[Cl])"))
+	up <- suppressWarnings(.plotRandomEffectsCorrelationPanels(c("V", "Cl"), triangle = "upper"))
+	expect_equal(axes(up[[1]]), c(x = "expression(eta[Cl])", y = "expression(eta[V])"))
+
+	expect_error(.plotRandomEffectsCorrelationPanels(c("V", "nope")), "No random effect for parameter\\(s\\): nope")
+	expect_error(.plotRandomEffectsCorrelationPanels("V"), "At least 2 parameters")
 })
 
 ################################################################################
