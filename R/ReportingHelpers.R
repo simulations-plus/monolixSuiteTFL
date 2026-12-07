@@ -143,6 +143,34 @@
 # are merged over the builder's defaults and passed to the plot function ->
 # report can change any setting of the underlying plot.
 
+#' Merge the argument lists of a panel builder
+#'
+#' The merge order of the builder convention: the builder's defaults, then the
+#' user's list, then what the builder always sets (e.g. `ylog` from `scales`).
+#' The user can change every default, but not the fixed values.
+#'
+#' @param defaults Builder defaults.
+#' @param user List given by the user (`settings`, `stratify` or
+#'   `preferences`).
+#' @param fixed Values the builder always sets.
+#' @return The merged list.
+#' @noRd
+.panelArgs <- function(defaults = list(), user = list(), fixed = list()) {
+	utils::modifyList(utils::modifyList(defaults, user %||% list()), fixed)
+}
+
+#' Parameters with a random effect
+#'
+#' Individual parameters with inter-individual variability (random effect at
+#' the subject level) in the loaded Monolix project, in model order.
+#'
+#' @return A character vector of parameter names, e.g. `c("ka", "V", "Cl")`.
+#' @noRd
+.randomEffectParameters <- function() {
+	vm <- lixoftConnectors::getIndividualParameterModel()$variability$id
+	names(vm)[unlist(vm)]
+}
+
 #' Individual fit panels
 #'
 #' One panel per subject and scale, in the order subject 1 linear, subject 1
@@ -184,17 +212,66 @@
 	defaults <- list(grid = FALSE, legend = TRUE,
 									 xlab = .withUnit("Time", timeUnit),
 									 ylab = .withUnit(analyte, concUnit))
-	settings <- utils::modifyList(defaults, settings)
 
 	panels <- list()
 	for (i in ids) {
-		strat <- utils::modifyList(stratify, list(individualSelection = list(ids = i)))
 		for (sc in scales) {
 			panels[[length(panels) + 1L]] <- lixoftConnectors::plotIndividualFits(
 				obsName     = obsName,
-				settings    = utils::modifyList(settings, list(ylog = sc == "semilog")),
-				preferences = preferences,
-				stratify    = strat)
+				settings    = .panelArgs(defaults, settings, list(ylog = sc == "semilog")),
+				preferences = .panelArgs(user = preferences),
+				stratify    = .panelArgs(user = stratify,
+																 fixed = list(individualSelection = list(ids = i))))
+		}
+	}
+	panels
+}
+
+#' Random-effect correlation panels
+#'
+#' One scatter plot per pair of random effects, for the lower (or upper)
+#' triangle of the correlation matrix: (2, 1), (3, 1), (3, 2), (4, 1), ...
+#' Assemble them with `.assemblePages()`, e.g. 2 x 3 per page.
+#'
+#' @param parameters Parameters whose random effects are plotted, in this
+#'   order. `NULL` (default): all parameters with a random effect.
+#' @param triangle `"lower"` (default): the later parameter on the y-axis,
+#'   e.g. eta(ka) vs eta(Tlag); `"upper"`: the axes swapped.
+#' @param settings,stratify,preferences Lists merged over the defaults and
+#'   passed to `lixoftConnectors::plotRandomEffectsCorrelation()`. Default
+#'   settings: `grid = FALSE`, `legend = TRUE`.
+#'
+#' @return A list of ggplots, `n * (n - 1) / 2` long for `n` parameters.
+#' @noRd
+.plotRandomEffectsCorrelationPanels <- function(parameters = NULL,
+																								triangle = c("lower", "upper"),
+																								settings = list(), stratify = list(),
+																								preferences = list()) {
+	.checkLixoftConnectors(requireInitialized = TRUE)
+	triangle <- match.arg(triangle)
+
+	withRE     <- .randomEffectParameters()
+	parameters <- if (is.null(parameters)) withRE else as.character(parameters)
+	unknown    <- setdiff(parameters, withRE)
+	if (length(unknown))
+		stop("No random effect for parameter(s): ", paste(unknown, collapse = ", "),
+				 ". Parameters with a random effect: ", paste(withRE, collapse = ", "), call. = FALSE)
+	if (length(parameters) < 2)
+		stop("At least 2 parameters with a random effect are needed for correlation panels.",
+				 call. = FALSE)
+
+	defaults <- list(grid = FALSE, legend = TRUE)
+	panels <- list()
+	for (r in seq_along(parameters)[-1]) {
+		for (cc in seq_len(r - 1L)) {
+			rowPar <- parameters[r]; colPar <- parameters[cc]
+			if (triangle == "upper") { tmp <- rowPar; rowPar <- colPar; colPar <- tmp }
+			panels[[length(panels) + 1L]] <- lixoftConnectors::plotRandomEffectsCorrelation(
+				parametersRows    = rowPar,
+				parametersColumns = colPar,
+				settings          = .panelArgs(defaults, settings),
+				preferences       = .panelArgs(user = preferences),
+				stratify          = .panelArgs(user = stratify))
 		}
 	}
 	panels
