@@ -63,6 +63,22 @@ test_that("plotQQStandardizedRandomEffects shows no shape key when points are co
 	expect_no_message(ggplot2::ggplot_build(p_col))
 })
 
+test_that("plotQQStandardizedRandomEffects default preferences match .tflPlotDefaults()", {
+	prefs <- eval(formals(plotQQStandardizedRandomEffects)$preferences)
+	for (k in c("point", "identityLine", "confidenceInterval")) {
+		d <- .tflPlotDefaults()[[k]]
+		expect_equal(prefs[[k]][names(d)], d, info = k)   # the plot adds a legend label
+	}
+})
+
+test_that("plotQQStandardizedRandomEffects footnote uses the report wording", {
+	withr::local_options(TFLMonolixSuite.verbose = FALSE)
+	.ensureProjectLoaded(mono_project_1)
+	p <- suppressMessages(plotQQStandardizedRandomEffects(settings = list(footnote = TRUE)))
+	expect_match(p$labels$caption, "^Project source: ")
+	expect_no_match(p$labels$caption, "Monolix project:|R source:")
+})
+
 ################################################################################
 # plotAbsIWRESScatterPlot() style, axis title, footnote
 ################################################################################

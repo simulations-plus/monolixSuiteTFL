@@ -391,9 +391,10 @@
 #'     `lixoftConnectors::getVariabilityLevels()` (e.g. `"OCC"`); run that
 #'     function on the loaded project to discover the available names.
 #'     `NULL` (default) plots the combined ID + occasion random effects.
-#'   - footnote: logical, add a footnote below the plot (and legend) with the
-#'     Monolix project directory and R script path, styled like the table
-#'     footers (small, italic, left-aligned) (default FALSE)
+#'   - footnote: logical, add a footnote below the plot (and legend) giving
+#'     the project (`Project source:`) and the script (`Script source:`) the
+#'     plot comes from, styled like the table footers (small, italic,
+#'     left-aligned) (default FALSE)
 #'   - ncol: number of columns in facet layout (default 2)
 #' @param stratify List with the stratification arguments:
 #'   \describe{
@@ -416,10 +417,12 @@
 #'     \item{individualSelection}{List with \code{ids}: character vector of
 #'       individual ids to display, e.g. \code{list(ids = c("101-01","101-02"))}}
 #'   }
-#' @param preferences List of visual preferences:
-#'   - point: list(color = "#4682B4", size = 1.5)
-#'   - identityLine: list(color = "#000000", linewidth = 0.8)
-#'   - confidenceInterval: list(color = "#000000", linewidth = 0.825, linetype = "dashed")
+#' @param preferences List of visual preferences. The defaults are those of the
+#'   lixoftConnectors plots, so the plot can be combined with them in one
+#'   figure:
+#'   - point: list(color = "#4682B4", size = 1)
+#'   - identityLine: list(color = "#000000", linewidth = 0.5, label = "y = x line")
+#'   - confidenceInterval: list(color = "#000000", linewidth = 0.5, linetype = "dashed", label = "CI")
 #' @return A ggplot object
 #' @export
 plotQQStandardizedRandomEffects <- function(parameters  = NULL,
@@ -433,10 +436,12 @@ plotQQStandardizedRandomEffects <- function(parameters  = NULL,
 																															 footnote           = FALSE,
 																															 ncol               = 2),
 																						stratify    = list(),
+																						# point, identityLine, confidenceInterval: same values as
+																						# .tflPlotDefaults() (the lixoftConnectors style), checked by a test
 																						preferences = list(point = list(color = "#4682B4",
-																																						size  = 1.5),
+																																						size  = 1),
 																															 identityLine = list(color     = "#000000",
-																															 										linewidth = 0.7,
+																															 										linewidth = 0.5,
 																															 										label     = "y = x line"),
 																															 confidenceInterval = list(color     = "#000000",
 																															 													linewidth = 0.5,
@@ -551,6 +556,7 @@ plotQQStandardizedRandomEffects <- function(parameters  = NULL,
 		p <- p + do.call(ggplot2::facet_wrap, fw_args)
 	}
 
+	axis_line <- ggplot2::element_line(color = "black", linewidth = .tflPlotDefaults()$axisLinewidth)
 	p <- p +
 		ggplot2::labs(x        = "Theoretical quantiles",
 				 y        = "Empirical quantiles of\nstandardized random effects",
@@ -560,8 +566,8 @@ plotQQStandardizedRandomEffects <- function(parameters  = NULL,
 		base_theme +
 		ggplot2::theme(legend.position  = if (settings$legend) "bottom" else "none",
 					legend.direction = "vertical",
-					axis.line   = ggplot2::element_line(color = "black"),
-					axis.ticks  = ggplot2::element_line(color = "black"),
+					axis.line   = axis_line,
+					axis.ticks  = axis_line,
 					strip.placement = "outside",
 					strip.background = ggplot2::element_blank())
 
@@ -636,14 +642,10 @@ plotQQStandardizedRandomEffects <- function(parameters  = NULL,
 	# the flextable footers (small, italic, left-aligned). Uses plot.caption so it
 	# stays at the bottom even if the legend is later moved (e.g. to the right).
 	if (isTRUE(settings$footnote)) {
-		proj <- tryCatch(lixoftConnectors::getProjectSettings()$directory,
-										 error = function(e) NULL)
-		rsrc <- tryCatch(.getRScriptPath(), error = function(e) NULL)
-		lines <- c(if (!is.null(proj) && nzchar(proj)) paste0("Monolix project: ", proj),
-							 if (!is.null(rsrc) && nzchar(rsrc)) paste0("R source: ", rsrc))
-		if (length(lines))
+		caption <- .sourceCaption()
+		if (!is.null(caption))
 			p <- p +
-				ggplot2::labs(caption = paste(lines, collapse = "\n")) +
+				ggplot2::labs(caption = caption) +
 				ggplot2::theme(plot.caption = ggplot2::element_text(size = 7, face = "italic", hjust = 0))
 	}
 
