@@ -171,6 +171,17 @@
 	names(vm)[unlist(vm)]
 }
 
+#' Subject ids of the loaded project
+#'
+#' Each subject once, in data order. With occasions, the table of individual
+#' parameters has one row per subject and occasion, so the ids are made unique.
+#'
+#' @return A character vector of subject ids.
+#' @noRd
+.subjectIds <- function() {
+	unique(as.character(lixoftConnectors::getEstimatedIndividualParameters()[[1]]$id))
+}
+
 #' Individual fit panels
 #'
 #' One panel per subject and scale, in the order subject 1 linear, subject 1
