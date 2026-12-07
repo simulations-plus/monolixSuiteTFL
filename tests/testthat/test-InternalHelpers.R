@@ -83,6 +83,15 @@ test_that(".lixoftPathOption reads and validates the TFLMonolixSuite.lixoftPath 
 	}
 })
 
+test_that(".quartoSourcePath maps the .rmarkdown file to the .qmd", {
+	dir <- withr::local_tempdir()
+	file.create(file.path(dir, "report.qmd"))
+	expect_equal(basename(.quartoSourcePath(file.path(dir, "report.rmarkdown"))), "report.qmd")
+	# no .qmd next to it, or another extension -> unchanged
+	expect_equal(.quartoSourcePath(file.path(dir, "other.rmarkdown")), file.path(dir, "other.rmarkdown"))
+	expect_equal(.quartoSourcePath("x/report.Rmd"), "x/report.Rmd")
+})
+
 test_that(".connectorInitHelp explains how to set the MonolixSuite folder", {
 	withr::local_options(TFLMonolixSuite.lixoftPath = NULL)
 	help <- .connectorInitHelp(restart = FALSE)
