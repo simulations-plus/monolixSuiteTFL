@@ -157,6 +157,48 @@ test_that(".plotRandomEffectsCorrelationPanels returns one panel per pair", {
 	expect_error(.plotRandomEffectsCorrelationPanels("V"), "At least 2 parameters")
 })
 
+test_that(".plotGOFPanels returns the 8 panels with unit axis titles", {
+	withr::local_options(TFLMonolixSuite.verbose = FALSE)
+	.ensureProjectLoaded(.localProjectCopy())
+
+	gof <- suppressWarnings(suppressMessages(.plotGOFPanels(timeUnit = "h", concUnit = "mg/L")))
+	expect_length(gof, 8)
+	expect_true(all(vapply(gof, inherits, logical(1), what = "ggplot")))
+	xlabs <- vapply(gof, function(p) as.character(p$labels$x), character(1))
+	expect_equal(xlabs, c("Individual predictions (mg/L)", "log(Individual predictions) (mg/L)",
+												"Time (h)", "Population predictions (mg/L)",
+												"Time (h)", "Individual predictions (mg/L)",
+												"Time (h)", "Individual predictions (mg/L)"))
+	expect_equal(gof[[1]]$labels$y, "Observations (mg/L)")
+	expect_equal(.yTrans(gof[[1]]), "identity")
+	expect_equal(.yTrans(gof[[2]]), "log-10")                          # log-log panel
+})
+
+test_that(".plotGOFPanels selects panels and passes bins to both packages", {
+	withr::local_options(TFLMonolixSuite.verbose = FALSE)
+	.ensureProjectLoaded(.localProjectCopy())
+	gofPanels <- function(...) suppressWarnings(suppressMessages(.plotGOFPanels(...)))
+
+	# selection, in the given order
+	sel <- gofPanels(panels = c("iwresTime", "obsVsPred"))
+	expect_length(sel, 2)
+	expect_equal(sel[[1]]$labels$x, "Time")                           # no unit given
+	expect_equal(sel[[2]]$labels$x, "Individual predictions")
+
+	# nbBins reaches the monolixSuiteTFL |IWRES| plot (its own default is 5 bins)
+	empPoints <- function(p) {
+		b  <- suppressWarnings(ggplot2::ggplot_build(p))
+		ln <- b$data[vapply(b$data, function(d) "linetype" %in% names(d) && "group" %in% names(d), logical(1))]
+		length(unique(round(ln[[1]]$x, 6)))
+	}
+	expect_gt(empPoints(gofPanels(panels = "absIwresTime", nbBins = 10)[[1]]),
+						empPoints(gofPanels(panels = "absIwresTime", nbBins = 4)[[1]]))
+
+	# one settings list per plot type
+	expect_error(.plotGOFPanels(settings = list(grid = TRUE)), "one list per plot type")
+	expect_error(.plotGOFPanels(panels = "nope"))
+})
+
 ################################################################################
 # page assembly internals
 
