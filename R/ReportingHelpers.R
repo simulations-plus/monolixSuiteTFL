@@ -1,9 +1,10 @@
 # Helpers for PRESENTING results in a report: theme and palette, source
-# footnotes, page assembly of multi-panel figures and report (Quarto) glue.
-# Functions that generate or retrieve analysis objects live in the other files.
-# All functions are internal for now (not exported).
+# footnotes, panel builders, page assembly of multi-panel figures and report
+# (Quarto) glue. Functions that generate or retrieve analysis objects live in
+# the other files. All functions are internal for now (not exported).
 #
-# Sections: theme & palette -> source caption -> page assembly -> report glue.
+# Sections: theme & palette -> source caption -> panel builders ->
+#           page assembly -> report glue.
 
 ################################################################################
 # Theme & palette
@@ -131,6 +132,72 @@
 						 if (ok(scriptSource))  paste0("Script source: ", scriptSource))
 	if (!length(lines)) return(NULL)
 	paste(lines, collapse = "\n")
+}
+
+################################################################################
+# Panel builders
+################################################################################
+# Each builder returns a list of ggplots (panels) for .assemblePages(), in
+# order they are placed on the page (row by row). Convention for all builders:
+# besides their own arguments, `settings`, `stratify` and `preferences` lists
+# are merged over the builder's defaults and passed to the plot function ->
+# report can change any setting of the underlying plot.
+
+#' Individual fit panels
+#'
+#' One panel per subject and scale, in the order subject 1 linear, subject 1
+#' semi-log, subject 2 linear, ... With `.assemblePages(ncol = 2)` and
+#' `colHeaders = c("Linear scale", "Semi-log scale")`, every row shows one
+#' subject on both scales.
+#'
+#' @param ids Subject ids to plot. `NULL` (default): all subjects.
+#' @param timeUnit,concUnit Units for the axis titles, e.g. `"h"` and
+#'   `"mg/L"`. `NULL`: no unit.
+#' @param analyte Name of the analyte for the y-axis title, e.g.
+#'   `"GBR 12909"`. `NULL`: the observation name.
+#' @param scales Scales per subject, in this order: `"linear"`, `"semilog"`,
+#'   or both (default).
+#' @param obsName Observation to plot (lixoftConnectors `obsName`). `NULL`: the
+#'   first observation.
+#' @param settings,stratify,preferences Lists merged over the defaults and
+#'   passed to `lixoftConnectors::plotIndividualFits()`. Default settings:
+#'   `grid = FALSE`, `legend = TRUE` and the axis titles from the units. `ylog`
+#'   is set by `scales`, and `stratify$individualSelection` by `ids`.
+#'
+#' @return A list of ggplots, `length(ids) * length(scales)` long.
+#' @noRd
+.plotIndividualFitPanels <- function(ids = NULL, timeUnit = NULL, concUnit = NULL,
+																		 analyte = NULL, scales = c("linear", "semilog"),
+																		 obsName = NULL, settings = list(), stratify = list(),
+																		 preferences = list()) {
+	.checkLixoftConnectors(requireInitialized = TRUE)
+	scales <- match.arg(scales, c("linear", "semilog"), several.ok = TRUE)
+
+	allIds <- as.character(lixoftConnectors::getEstimatedIndividualParameters()[[1]]$id)
+	ids    <- if (is.null(ids)) allIds else as.character(ids)
+	unknown <- setdiff(ids, allIds)
+	if (length(unknown))
+		stop("Unknown subject id(s): ", paste(unknown, collapse = ", "), call. = FALSE)
+
+	if (is.null(analyte))
+		analyte <- obsName %||% unlist(lixoftConnectors::getObservationInformation()$name)[1]
+	defaults <- list(grid = FALSE, legend = TRUE,
+									 xlab = .withUnit("Time", timeUnit),
+									 ylab = .withUnit(analyte, concUnit))
+	settings <- utils::modifyList(defaults, settings)
+
+	panels <- list()
+	for (i in ids) {
+		strat <- utils::modifyList(stratify, list(individualSelection = list(ids = i)))
+		for (sc in scales) {
+			panels[[length(panels) + 1L]] <- lixoftConnectors::plotIndividualFits(
+				obsName     = obsName,
+				settings    = utils::modifyList(settings, list(ylog = sc == "semilog")),
+				preferences = preferences,
+				stratify    = strat)
+		}
+	}
+	panels
 }
 
 ################################################################################
