@@ -63,6 +63,32 @@ test_that("plotQQStandardizedRandomEffects shows no shape key when points are co
 	expect_no_message(ggplot2::ggplot_build(p_col))
 })
 
+test_that(".etaLabel writes eta with the parameter as subscript, like the connector", {
+	expect_equal(.etaLabel(c("eta_ka", "eta_Cl")), c("eta[\"ka\"]", "eta[\"Cl\"]"))
+	# simulated at a variability level: level first, as in the connector (eta[ID_V])
+	sim <- list(indivEstimate = "simulated", variabilityLevel = "OCC")
+	expect_equal(.etaLabel("eta_V_OCC", sim), "eta[\"OCC_V\"]")
+	expect_equal(.etaLabel("eta_V_ID", list(indivEstimate = "mode", variabilityLevel = "ID")),
+							 "eta[\"V_ID\"]")                                    # level only for simulated
+	# any name parses (quoted subscript)
+	for (lab in .etaLabel(c("eta_V.1", "eta_k a", "eta_a\"b")))
+		expect_no_error(parse(text = lab))
+})
+
+test_that("plotQQStandardizedRandomEffects labels the panels eta[parameter]", {
+	withr::local_options(TFLMonolixSuite.verbose = FALSE)
+	.ensureProjectLoaded(mono_project_1)
+	p <- suppressMessages(plotQQStandardizedRandomEffects())
+	lab <- p$facet$params$labeller(data.frame(parameter = c("eta_ka", "eta_V")))
+	expect_equal(vapply(lab[[1]], function(e) deparse(e[[1]]), character(1)),
+							 c("eta[\"ka\"]", "eta[\"V\"]"))                       # parsed expressions
+	expect_no_error(suppressMessages(ggplot2::ggplot_build(p)))
+
+	# with a split: split labels stay text, parameter labels parsed
+	ps <- suppressMessages(plotQQStandardizedRandomEffects(stratify = list(split = "SEX")))
+	expect_no_error(suppressMessages(ggplot2::ggplotGrob(ps)))
+})
+
 test_that("plotQQStandardizedRandomEffects default preferences match .tflPlotDefaults()", {
 	prefs <- eval(formals(plotQQStandardizedRandomEffects)$preferences)
 	for (k in c("point", "identityLine", "confidenceInterval")) {
