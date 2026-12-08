@@ -328,6 +328,21 @@ test_that(".plotGOFPanels selects panels and passes bins to both packages", {
 	expect_error(.plotGOFPanels(panels = "nope"))
 })
 
+test_that(".plotGOFPanels keeps the user's axis titles", {
+	withr::local_options(TFLMonolixSuite.verbose = FALSE)
+	.ensureProjectLoaded(.localProjectCopy())
+	gof <- suppressWarnings(suppressMessages(.plotGOFPanels(
+		panels = c("obsVsPred", "pwresTime", "absIwresTime", "iwresTime"), timeUnit = "h",
+		settings = list(obsVsPred = list(xlab = "X obs", ylab = "Y obs"),
+										residuals = list(ylab = "Y res"),
+										absIwres  = list(xlab = "X abs")))))
+	labs <- function(p) c(as.character(p$labels$x), as.character(p$labels$y))
+	expect_equal(labs(gof[[1]]), c("X obs", "Y obs"))                  # user title wins
+	expect_equal(labs(gof[[2]]), c("Time (h)", "Y res"))               # builder x title, user y title
+	expect_equal(as.character(gof[[3]]$labels$x), "X abs")
+	expect_equal(labs(gof[[4]]), c("Time (h)", "Y res"))
+})
+
 test_that(".plotRandomEffectsVsCovariatePanels returns one panel per parameter and covariate", {
 	withr::local_options(TFLMonolixSuite.verbose = FALSE)
 	.ensureProjectLoaded(.localProjectCopy())
@@ -350,6 +365,12 @@ test_that(".plotRandomEffectsVsCovariatePanels returns one panel per parameter a
 	# explicit covariates, in the given order, with units where given
 	sel <- covPanels(parameters = "V", covariates = c("WEIGHT", "SEX"), covariateUnits = c(WEIGHT = "kg"))
 	expect_equal(vapply(sel, xlab, character(1)), c("WEIGHT (kg)", "SEX"))
+	# readable covariate labels, combined with the unit; a user's settings$xlab wins
+	lab <- covPanels(parameters = "V", covariates = c("WEIGHT", "SEX"),
+									 covariateUnits = c(WEIGHT = "kg"), covariateLabels = c(WEIGHT = "Body weight"))
+	expect_equal(vapply(lab, xlab, character(1)), c("Body weight (kg)", "SEX"))
+	own <- covPanels(parameters = "V", covariates = "WEIGHT", settings = list(xlab = "My covariate"))
+	expect_equal(xlab(own[[1]]), "My covariate")
 
 	expect_error(.plotRandomEffectsVsCovariatePanels(parameters = "nope"), "No random effect")
 	expect_error(.plotRandomEffectsVsCovariatePanels(covariates = "nope"), "Unknown covariate\\(s\\): nope")
@@ -391,6 +412,14 @@ test_that(".legendSize counts drawn legend entries", {
 	expect_equal(.legendSize(.noLegend(.legendPlot())), 0)            # guides() off
 	expect_equal(.legendSize(.legendPlot() + ggplot2::theme(legend.position = "none")), 0)
 	expect_equal(.legendSize("not a plot"), 0)
+
+	d <- data.frame(x = 1:4, y = 1:4, g = c("Observed", "Observed", "Censored", "Censored"))
+	sameShape <- ggplot2::ggplot(d, ggplot2::aes(x, y, shape = g)) + ggplot2::geom_point() +
+		ggplot2::scale_shape_manual(values = c(Observed = 16, Censored = 16))
+	expect_equal(.legendSize(sameShape), 2)
+	fixedColour <- .legendPlot(mtcars[mtcars$cyl != 8, ]) +
+		ggplot2::geom_line(colour = "black")
+	expect_equal(.legendSize(fixedColour), 2)
 })
 
 test_that(".colHeader sets a centred title and .padPage fills with spacers", {

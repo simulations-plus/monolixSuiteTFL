@@ -505,7 +505,9 @@
 #'   absIwres = list(...))`. The plot functions accept different settings, so
 #'   one list for all panels is not possible. Default settings: `grid = FALSE`,
 #'   `legend = TRUE`; residual panels also percentiles, bins and outliers from
-#'   the arguments above. The log-log panel always has log axes.
+#'   the arguments above. The log-log panel always has log axes. An `xlab` or
+#'   `ylab` in a list replaces the builder's axis title (with units) for the
+#'   panels of that type.
 #' @param stratify Merged and passed to all panels.
 #'
 #' @return A list of ggplots, one per key in `panels`.
@@ -550,18 +552,28 @@
 		plotAbsIWRESScatterPlot(obsName = obsName, xaxis = x, settings = st$absIwres,
 														preferences = pr("absIwres"), stratify = strat)
 
+	# axis titles: the user's xlab / ylab of the plot type win over the builder's
+	# (with units); no y default keeps the plot's own y title (PWRES, IWRES, ...)
+	addLabs <- function(p, type, x, y = NULL) {
+		x <- settings[[type]]$xlab %||% x
+		y <- settings[[type]]$ylab %||% y
+		p <- p + ggplot2::xlab(x)
+		if (!is.null(y)) p <- p + ggplot2::ylab(y)
+		p
+	}
+
 	make <- function(key) switch(key,
-		obsVsPred    = obsVsPred(FALSE) +
-			ggplot2::labs(x = xIpred, y = .withUnit("Observations", concUnit)),
-		obsVsPredLog = obsVsPred(TRUE) +
-			ggplot2::labs(x = .withUnit("log(Individual predictions)", concUnit),
-										y = .withUnit("log(Observations)", concUnit)),
-		pwresTime    = resPlot("pop",   "time")       + ggplot2::xlab(xTime),
-		pwresPred    = resPlot("pop",   "prediction") + ggplot2::xlab(xPpred),
-		iwresTime    = resPlot("indiv", "time")       + ggplot2::xlab(xTime),
-		iwresPred    = resPlot("indiv", "prediction") + ggplot2::xlab(xIpred),
-		absIwresTime = absPlot("time")                + ggplot2::xlab(xTime),
-		absIwresPred = absPlot("prediction")          + ggplot2::xlab(xIpred))
+		obsVsPred    = addLabs(obsVsPred(FALSE), "obsVsPred", xIpred,
+													 .withUnit("Observations", concUnit)),
+		obsVsPredLog = addLabs(obsVsPred(TRUE), "obsVsPred",
+													 .withUnit("log(Individual predictions)", concUnit),
+													 .withUnit("log(Observations)", concUnit)),
+		pwresTime    = addLabs(resPlot("pop",   "time"),       "residuals", xTime),
+		pwresPred    = addLabs(resPlot("pop",   "prediction"), "residuals", xPpred),
+		iwresTime    = addLabs(resPlot("indiv", "time"),       "residuals", xTime),
+		iwresPred    = addLabs(resPlot("indiv", "prediction"), "residuals", xIpred),
+		absIwresTime = addLabs(absPlot("time"),                "absIwres",  xTime),
+		absIwresPred = addLabs(absPlot("prediction"),          "absIwres",  xIpred))
 	lapply(panels, make)
 }
 
@@ -582,12 +594,17 @@
 #'   `"continuous"`, `"categorical"`, or both (default).
 #' @param covariateUnits Named units for the x-axis titles, e.g.
 #'   `c(WT = "kg", AGE = "years")`. covs without a unit get none.
+#' @param covariateLabels Named labels for the x-axis titles, e.g.
+#'   `c(WT = "Body weight")`, combined with the unit to "Body weight (kg)".
+#'   covs without a label keep their name.
 #' @param settings,stratify,preferences Lists merged over the defaults and
 #'   passed to `lixoftConnectors::plotParametersVsCovariates()`. Default
 #'   settings: `grid = FALSE`, `legend = TRUE`, `indivEstimate = "simulated"`
 #'   (as in `.plotRandomEffectsCorrelationPanels()`). `parameterType` is always
-#'   `"randomEffect"`. Default preferences: black regression line, boxplot
-#'   outliers drawn like the points (`.tflPlotDefaults()`).
+#'   `"randomEffect"`. A `settings$xlab` replaces the x-axis title of every
+#'   panel (use `covariateLabels` for one title per covariate). Default
+#'   preferences: black regression line, boxplot outliers drawn like the points
+#'   (`.tflPlotDefaults()`).
 #'
 #' @return A list of ggplots, `length(parameters) * length(covariates)` long.
 #' @noRd
@@ -595,6 +612,7 @@
 																								covariates     = NULL,
 																								type           = c("continuous", "categorical"),
 																								covariateUnits = NULL,
+																								covariateLabels = NULL,
 																								settings       = list(),
 																								stratify       = list(),
 																								preferences    = list()) {
@@ -633,8 +651,10 @@
 				settings    = .panelArgs(defaults, settings, fixed),
 				preferences = .panelArgs(defPrefs, preferences),
 				stratify    = .panelArgs(user = stratify))
-			unit <- if (cv %in% names(covariateUnits)) covariateUnits[[cv]] else NULL
-			panels[[length(panels) + 1L]] <- p + ggplot2::xlab(.withUnit(cv, unit))
+			unit  <- if (cv %in% names(covariateUnits))  covariateUnits[[cv]]  else NULL
+			label <- if (cv %in% names(covariateLabels)) covariateLabels[[cv]] else cv
+			# a user's settings$xlab wins over the builder's title
+			panels[[length(panels) + 1L]] <- p + ggplot2::xlab(settings$xlab %||% .withUnit(label, unit))
 		}
 	}
 	panels
@@ -658,10 +678,13 @@
 
 #' Number of legend entries a panel draws
 #'
-#' Counts, over all scales with a legend, the distinct values the layers
-#' actually draw. Scales whose legend is switched off (scale guide, `guides()`
-#' or `legend.position = "none"`) are not counted. Used by `.assemblePages()`
-#' with `legendFrom = "auto"` to keep the most complete legend.
+#' Counts, over all scales with a legend, the scale's breaks after the plot is
+#' built, i.e. its legend keys. Breaks, not drawn values: two keys drawn with
+#' the same value (e.g. observed and censored data, both shape 16) count twice,
+#' and fixed layer colours are not counted. Scales whose legend is switched off
+#' (scale guide, `guides()` or `legend.position = "none"`) are not counted.
+#' Used by `.assemblePages()` with `legendFrom = "auto"` to keep the most
+#' complete legend.
 #'
 #' @param p A ggplot.
 #' @return An integer; 0 when the plot cannot be built.
@@ -683,8 +706,8 @@
 		if (!length(aes)) next
 		if (identical(sc$guide, "none") || inherits(sc$guide, "GuideNone") ||
 				any(vapply(aes, off, logical(1)))) next
-		used <- unique(unlist(lapply(b$data, function(d) unlist(d[intersect(sc$aesthetics, names(d))]))))
-		n <- n + length(used)
+		breaks <- tryCatch(sc$get_breaks(), error = function(e) NULL)
+		n <- n + sum(!is.na(breaks))
 	}
 	n
 }
