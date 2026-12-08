@@ -43,18 +43,18 @@
 	)
 }
 
-#' Colour palette for stratified plots
+#' Color palette for stratified plots
 #'
-#' Colour-blind safe palette (Paul Tol) for groups in stratified plots. Pass it
+#' Color-blind safe palette (Paul Tol) for groups in stratified plots. Pass it
 #' to the lixoftConnectors plots as `stratify$colors`, e.g.
 #' `stratify = list(color = "DOSE", colors = .tflPalette(2))`. Do not add a
 #' `scale_colour_*()` to a lixoftConnectors plot instead: the plot maps its own
-#' colour values, and a new scale shows these values in the legend.
+#' color values, and a new scale shows these values in the legend.
 #'
-#' @param n Number of colours. `NULL` returns the full palette (12 colours).
-#'   More than 12 colours are recycled, with a warning.
+#' @param n Number of colors. `NULL` returns the full palette (12 colors).
+#'   More than 12 colors are recycled, with a warning.
 #'
-#' @return A character vector of hex colours.
+#' @return A character vector of hex colors.
 #' @noRd
 .tflPalette <- function(n = NULL) {
 	pal <- c("#4477AA", "#EE6677", "#228833", "#CCBB44", "#66CCEE", "#AA3377",
@@ -63,8 +63,8 @@
 	if (!is.numeric(n) || length(n) != 1 || is.na(n) || n < 0)
 		stop("`n` must be a single non-negative number.", call. = FALSE)
 	if (n > length(pal))
-		warning(".tflPalette() has ", length(pal), " colours; ", n,
-						" were requested, so colours are recycled.", call. = FALSE)
+		warning(".tflPalette() has ", length(pal), " colors; ", n,
+						" were requested, so colors are recycled.", call. = FALSE)
 	rep_len(pal, n)
 }
 
@@ -74,8 +74,15 @@
 #' placed next to them in one figure look the same: observations `#4682B4`,
 #' censored observations `#D44242`, points of size 1, lines of width 0.5.
 #'
-#' @return A named list of preference lists, in the format of the
-#'   `preferences` arguments of the monolixSuiteTFL plot functions.
+#' The random-effect plots of lixoftConnectors get two changes to match this
+#' style: a black regression line (like the identity lines) instead of
+#' magenta, and boxplot outliers drawn like the points instead of red "+"
+#' (red marks censored data and outlier bins elsewhere in a report).
+#'
+#' @return A named list of preference lists. `regressionLine` and
+#'   `boxplotOutlier` are in the lixoftConnectors format (`lineWidth`,
+#'   `lineType`), the others in the format of the `preferences` arguments of
+#'   the monolixSuiteTFL plot functions.
 #' @noRd
 .tflPlotDefaults <- function() {
 	list(
@@ -86,6 +93,8 @@
 		outlier            = list(color = "#FF0000", size = 2),
 		identityLine       = list(color = "#000000", linewidth = 0.5),
 		confidenceInterval = list(color = "#000000", linewidth = 0.5, linetype = "dashed"),
+		regressionLine     = list(color = "#000000", lineWidth = 0.5, lineType = "solid"),
+		boxplotOutlier     = list(color = "#4682B4", size = 1, shape = 19),
 		axisLinewidth      = 0.3
 	)
 }
@@ -191,13 +200,13 @@
 	out
 }
 
-#' Colours for occasions in individual-fit panels
+#' Colors for occasions in individual-fit panels
 #'
 #' `.tflPalette()` without its red tones, which are too close to the red of the
 #' censored intervals (`#D44242`).
 #'
-#' @param levels Occasion values, in the order the colours are assigned.
-#' @return A named character vector of colours, one per level (recycled
+#' @param levels Occasion values, in the order the colors are assigned.
+#' @return A named character vector of colors, one per level (recycled
 #'   beyond 10 levels).
 #' @noRd
 .occasionColors <- function(levels) {
@@ -205,23 +214,23 @@
 	stats::setNames(rep_len(pal, length(levels)), levels)
 }
 
-#' Colour the individual-fit curves by occasion
+#' Color the individual-fit curves by occasion
 #'
 #' With `splitOccasions = FALSE`, `plotIndividualFits()` colors obs points by
-#' occ (`stratify$color`), but draws all curves in one fixed colour. This
-#' replaces curve layer by same curve coloured like obs points of its
-#' occ: the occ -> colour pairs are read from the points layer (its
+#' occ (`stratify$color`), but draws all curves in one fixed color. This
+#' replaces curve layer by same curve colored like obs points of its
+#' occ: the occ -> color pairs are read from the points layer (its
 #' `color` column), so curves and points always match, and the legend shows a
 #' point and a line per occasion.
 #'
 #' Relies on the connector's plot structure (points layer mapping `colour` with
 #' a `color` column; curve layer with `time`, `indivFits`, `group` and the
 #' occasion column). If it is not found, `p` is returned unchanged, i.e. the
-#' curves keep the connector's single colour.
+#' curves keep the connector's single color.
 #'
-#' @param p A ggplot from `plotIndividualFits()` with occasions coloured.
+#' @param p A ggplot from `plotIndividualFits()` with occasions colored.
 #' @param occCol Name of the occasion column, e.g. `"OCCevid"`.
-#' @return `p` with the curves coloured by occasion.
+#' @return `p` with the curves colored by occasion.
 #' @noRd
 .colorFitsByOccasion <- function(p, occCol) {
 	lyrData <- function(l) if (is.data.frame(l$data)) l$data else p$data
@@ -240,7 +249,7 @@
 			!all(c(occCol, "time", "indivFits", "group") %in% names(d)))
 		return(p)
 
-	# occasion -> colour, as the connector assigned it to the points
+	# occasion -> color, as the connector assigned it to the points
 	key <- unique(pts[, c(occCol, "color"), drop = FALSE])
 	d$color <- key$color[match(as.character(d[[occCol]]), as.character(key[[occCol]]))]
 	lw <- fit$aes_params$linewidth %||% fit$aes_params$size %||% 0.6
@@ -296,12 +305,12 @@
 #' With inter-occasion variability, one row per subject and occasion: subject 1
 #' occasion 1, subject 1 occasion 2, subject 2 occasion 1, ... The strip above
 #' each panel reads "ID 1" or "ID 1 – OCCevid 2". Points and curve of each
-#' panel have the colour of its occasion (the same occasion has the same colour
+#' panel have the color of its occasion (the same occasion has the same color
 #' in every panel; with nested occasions, the innermost level), and the legend
 #' keys are grey, so the page legend reads "Observed data / Individual fits"
 #' whichever panel provides it. With `splitOccasions = FALSE`, one row per
 #' subject: each panel shows all occasions on one time axis, with points and
-#' curves coloured by occasion (same colours) and the occasions in the legend.
+#' curves colored by occasion (same colors) and the occasions in the legend.
 #'
 #' @param ids Subject ids to plot, each with all its occasions. `NULL`
 #'   (default): all subjects.
@@ -322,7 +331,7 @@
 #'   is set by `scales`, and `stratify$individualSelection` by `ids` (it
 #'   replaces a user's `individualSelection`). With occasions and
 #'   `splitOccasions = TRUE`, the occasion filter is added to a user's
-#'   `stratify$filter` (a list of pairs), and the occasion colour replaces
+#'   `stratify$filter` (a list of pairs), and the occasion color replaces
 #'   `preferences$obs$color` and `preferences$indivFits$color`. With
 #'   `splitOccasions = FALSE`, the connector setting `splitOccasions = FALSE`
 #'   and `stratify$color` / `stratify$colors` (the occasion) are set.
@@ -353,7 +362,7 @@
 	# rows in the order of `ids`, occasions in data order within each subject
 	rows <- pairs[pairs$id %in% ids, , drop = FALSE]
 	rows <- rows[order(match(rows$id, ids)), , drop = FALSE]
-	# one colour per occasion (innermost level), the same in every panel and layout
+	# one color per occasion (innermost level), the same in every panel and layout
 	colorCol  <- if (length(occAll)) occAll[length(occAll)] else NULL
 	occColors <- if (!is.null(colorCol)) .occasionColors(unique(allPairs[[colorCol]])) else NULL
 
@@ -372,13 +381,13 @@
 		prefs <- .panelArgs(user = preferences)
 		fixed <- list()
 		if (split) {
-			# this occasion only; points and curve in its colour
+			# this occasion only; points and curve in its color
 			strat$filter <- c(strat$filter, lapply(occCols, function(oc) list(oc, rows[[oc]][k])))
 			col   <- occColors[[rows[[colorCol]][k]]]
 			prefs <- .panelArgs(prefs, fixed = list(obs = list(color = col), indivFits = list(color = col)))
 		}
 		if (together) {
-			# all occasions on one time axis; points coloured by occasion
+			# all occasions on one time axis; points colored by occasion
 			fixed <- list(splitOccasions = FALSE)
 			strat$color  <- colorCol
 			strat$colors <- unname(occColors)
@@ -413,7 +422,10 @@
 #'   e.g. eta(ka) vs eta(Tlag); `"upper"`: the axes swapped.
 #' @param settings,stratify,preferences Lists merged over the defaults and
 #'   passed to `lixoftConnectors::plotRandomEffectsCorrelation()`. Default
-#'   settings: `grid = FALSE`, `legend = TRUE`.
+#'   settings: `grid = FALSE`, `legend = TRUE`, `indivEstimate = "simulated"`
+#'   (random effects sampled from the conditional distributions, not affected
+#'   by shrinkage; use the same in all random-effect plots of a report).
+#'   Default preferences: black regression line (`.tflPlotDefaults()`).
 #'
 #' @return A list of ggplots, `n * (n - 1) / 2` long for `n` params.
 #' @noRd
@@ -434,7 +446,8 @@
 		stop("At least 2 parameters with a random effect are needed for correlation panels.",
 				 call. = FALSE)
 
-	defaults <- list(grid = FALSE, legend = TRUE)
+	defaults <- list(grid = FALSE, legend = TRUE, indivEstimate = "simulated")
+	defPrefs <- .tflPlotDefaults()["regressionLine"]
 	panels <- list()
 	for (r in seq_along(parameters)[-1]) {
 		for (cc in seq_len(r - 1L)) {
@@ -444,7 +457,7 @@
 				parametersRows    = rowPar,
 				parametersColumns = colPar,
 				settings          = .panelArgs(defaults, settings),
-				preferences       = .panelArgs(user = preferences),
+				preferences       = .panelArgs(defPrefs, preferences),
 				stratify          = .panelArgs(user = stratify))
 		}
 	}
@@ -566,8 +579,10 @@
 #'   `c(WT = "kg", AGE = "years")`. covs without a unit get none.
 #' @param settings,stratify,preferences Lists merged over the defaults and
 #'   passed to `lixoftConnectors::plotParametersVsCovariates()`. Default
-#'   settings: `grid = FALSE`, `legend = TRUE`. `parameterType` is always
-#'   `"randomEffect"`.
+#'   settings: `grid = FALSE`, `legend = TRUE`, `indivEstimate = "simulated"`
+#'   (as in `.plotRandomEffectsCorrelationPanels()`). `parameterType` is always
+#'   `"randomEffect"`. Default preferences: black regression line, boxplot
+#'   outliers drawn like the points (`.tflPlotDefaults()`).
 #'
 #' @return A list of ggplots, `length(parameters) * length(covariates)` long.
 #' @noRd
@@ -601,7 +616,8 @@
 					 ". Covariates: ", paste(names(covTypes), collapse = ", "), call. = FALSE)
 	}
 
-	defaults <- list(grid = FALSE, legend = TRUE)
+	defaults <- list(grid = FALSE, legend = TRUE, indivEstimate = "simulated")
+	defPrefs <- .tflPlotDefaults()[c("regressionLine", "boxplotOutlier")]
 	fixed    <- list(parameterType = "randomEffect")
 	panels   <- list()
 	for (par in parameters) {
@@ -610,7 +626,7 @@
 				parameters  = par,
 				covariates  = cv,
 				settings    = .panelArgs(defaults, settings, fixed),
-				preferences = .panelArgs(user = preferences),
+				preferences = .panelArgs(defPrefs, preferences),
 				stratify    = .panelArgs(user = stratify))
 			unit <- if (cv %in% names(covariateUnits)) covariateUnits[[cv]] else NULL
 			panels[[length(panels) + 1L]] <- p + ggplot2::xlab(.withUnit(cv, unit))
