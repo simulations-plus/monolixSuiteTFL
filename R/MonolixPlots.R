@@ -22,6 +22,30 @@
 	paste0(sd_prefix, param_suffix)
 }
 
+#' Internal helper: plotmath label of an eta column
+#'
+#' Panel label "eta" with the parameter as subscript, as in the lixoftConnectors
+#' random-effect plots: "eta_ka" -> eta[ka]; for simulated estimates with a
+#' variabilityLevel, the level comes first as in the connector: "eta_V_ID" ->
+#' eta[ID_V]. The subscript is quoted, so any parameter name parses. Use with
+#' `ggplot2::label_parsed`.
+#'
+#' @param param Eta column name(s), e.g. "eta_ka".
+#' @param settings List with indivEstimate and variabilityLevel.
+#' @return Character vector of plotmath strings, e.g. `eta["ka"]`.
+#' @keywords internal
+.etaLabel <- function(param, settings = list()) {
+	sub_txt <- sub("^eta_", "", param)
+	level   <- settings$variabilityLevel
+	if (identical(settings$indivEstimate, "simulated") && !is.null(level)) {
+		suffix  <- paste0("_", level, "$")
+		atLevel <- grepl(suffix, sub_txt)
+		sub_txt[atLevel] <- paste0(level, "_", sub(suffix, "", sub_txt[atLevel]))
+	}
+	sub_txt <- gsub("([\"\\\\])", "\\\\\\1", sub_txt)        # escape quotes / backslashes
+	paste0("eta[\"", sub_txt, "\"]")
+}
+
 #' Internal helper: variability-SD component names contributing to an eta column
 #'
 #' At a selected level (simulated with `variabilityLevel` set to "ID" or an
@@ -547,6 +571,10 @@ plotQQStandardizedRandomEffects <- function(parameters  = NULL,
 	# axes/axis.labels need ggplot2 >= 3.5.0; added conditionally so 3.4.x still runs.
 	ax_args <- if (utils::packageVersion("ggplot2") >= "3.5.0")
 		list(axes = "all", axis.labels = "all_y") else list()
+	# parameter strips as eta with subscript (like the connector plots); split
+	# labels stay plain text
+	ax_args$labeller <- ggplot2::labeller(parameter = ggplot2::as_labeller(
+		function(x) .etaLabel(x, settings), default = ggplot2::label_parsed))
 	if (has_split) {
 		fg_args <- c(list(split ~ parameter, scales = "free"), ax_args)
 		p <- p + do.call(ggplot2::facet_grid, fg_args)
