@@ -104,6 +104,122 @@ test_that(".plotIndividualFitPanels returns one panel per subject and scale", {
 	# axis titles with units; analyte defaults to the observation name
 	expect_equal(panels[[1]]$labels$x, "Time (h)")
 	expect_equal(panels[[1]]$labels$y, "DV (mg/L)")
+	# strip relabelled "ID <id>" (connector: "id: <id>")
+	b <- suppressWarnings(ggplot2::ggplot_build(panels[[3]]))
+	expect_equal(panels[[3]]$facet$params$labeller(b$layout$layout[, "id", drop = FALSE])[[1]],
+							 paste("ID", ids[2]))
+})
+
+test_that(".idStripLabeller writes subject and occasions", {
+	expect_equal(.idStripLabeller(data.frame(id = c("1", "2")))[[1]], c("ID 1", "ID 2"))
+	expect_equal(.idStripLabeller(data.frame(id = "1", OCCevid = "2"))[[1]], "ID 1 – OCCevid 2")
+	expect_equal(.idStripLabeller(data.frame(id = "1", OCC1 = "2", OCC2 = "3"))[[1]],
+							 "ID 1 – OCC1 2 – OCC2 3")
+})
+
+test_that(".subjectOccasions lists subjects, and subject-occasion pairs with IOV", {
+	withr::local_options(TFLMonolixSuite.verbose = FALSE)
+	.ensureProjectLoaded(.localProjectCopy())
+	noIov <- .subjectOccasions()
+	expect_named(noIov, "id")
+	expect_equal(nrow(noIov), 18)
+
+	# IOV project, loaded in place: only read here, nothing is plotted or written
+	suppressMessages(.ensureProjectLoaded("test-projects/monolix/prj08_iov2.mlxtran"))
+	iov <- .subjectOccasions()
+	expect_named(iov, c("id", "OCCevid"))
+	expect_equal(nrow(iov), 72)                                       # 36 subjects x 2 occasions
+	expect_equal(iov[1:3, ], data.frame(id = c("1", "1", "2"), OCCevid = c("1", "2", "1")))
+})
+
+test_that(".plotIndividualFitPanels makes one row per subject and occasion", {
+	withr::local_options(TFLMonolixSuite.verbose = FALSE)
+	suppressMessages(.ensureProjectLoaded("test-projects/monolix/prj08_iov2.mlxtran"))
+	# record what the builder asks the connector for, without plotting: plotting
+	# would write chart data into the test project
+	calls <- list()
+	local_mocked_bindings(
+		plotIndividualFits = function(obsName = NULL, settings = list(), preferences = list(), stratify = list()) {
+			calls[[length(calls) + 1L]] <<- list(settings = settings, stratify = stratify, preferences = preferences)
+			ggplot2::ggplot()
+		},
+		.package = "lixoftConnectors")
+
+	panels <- .plotIndividualFitPanels(ids = c("2", "1"),
+																		 stratify = list(filter = list(list("TREAT", "A")),
+																										 individualSelection = list(indices = 5)),
+																		 preferences = list(obs = list(color = "black", radius = 2)))
+	expect_length(panels, 8)                                          # 2 subjects x 2 occasions x 2 scales
+	ids  <- vapply(calls, function(x) x$stratify$individualSelection$ids, character(1))
+	occ  <- vapply(calls, function(x) x$stratify$filter[[2]][[2]], character(1))
+	ylog <- vapply(calls, function(x) x$settings$ylog, logical(1))
+	# order of `ids`, then occasions; linear then semi-log per row
+	expect_equal(ids,  c("2", "2", "2", "2", "1", "1", "1", "1"))
+	expect_equal(occ,  c("1", "1", "2", "2", "1", "1", "2", "2"))
+	expect_equal(ylog, rep(c(FALSE, TRUE), 4))
+	expect_null(calls[[1]]$settings$splitOccasions)                   # split by the builder's filter
+	# the user's filter is kept, the occasion filter added; individualSelection replaced
+	expect_equal(calls[[1]]$stratify$filter, list(list("TREAT", "A"), list("OCCevid", "1")))
+	expect_equal(calls[[1]]$stratify$individualSelection, list(ids = "2"))
+	# points and curve in the occasion colour (same occasion, same colour); other user preferences kept
+	obsCol <- vapply(calls, function(x) x$preferences$obs$color, character(1))
+	fitCol <- vapply(calls, function(x) x$preferences$indivFits$color, character(1))
+	expect_equal(obsCol, unname(.occasionColors(c("1", "2"))[occ]))
+	expect_equal(fitCol, obsCol)
+	expect_equal(calls[[1]]$preferences$obs$radius, 2)
+	# legend keys grey: the strip names the occasion
+	expect_equal(panels[[1]]$guides$guides$colour$params$override.aes$colour, "grey30")
+
+	# splitOccasions = FALSE: one row per subject, no occasion filter
+	calls <- list()
+	one <- .plotIndividualFitPanels(ids = c("2", "1"), splitOccasions = FALSE)
+	expect_length(one, 4)                                             # 2 subjects x 2 scales
+	expect_equal(vapply(calls, function(x) x$stratify$individualSelection$ids, character(1)),
+							 c("2", "2", "1", "1"))
+	expect_true(all(vapply(calls, function(x) is.null(x$stratify$filter), logical(1))))
+	# all occasions on one time axis (connector setting), points coloured by occasion
+	expect_true(all(vapply(calls, function(x) identical(x$settings$splitOccasions, FALSE), logical(1))))
+	expect_equal(calls[[1]]$stratify$color, "OCCevid")
+	expect_equal(calls[[1]]$stratify$colors, unname(.occasionColors(c("1", "2"))))
+	expect_null(calls[[1]]$preferences$indivFits)                      # one curve colour per plot
+})
+
+test_that(".colorFitsByOccasion colors the curves like the points of their occasion", {
+	# same structure as plotIndividualFits(): points map colour to a `color`
+	# column, the curve has a fixed colour and no colour mapping
+	pts <- data.frame(time = c(1, 2, 11, 12), obs = c(1, 2, 1, 2), OCCevid = c("1", "1", "2", "2"),
+										color = c("#4477AA", "#4477AA", "#228833", "#228833"))
+	fit <- data.frame(time = c(1, 2, 11, 12), indivFits = c(1, 2, 1, 2), OCCevid = c("1", "1", "2", "2"),
+										group = c(1, 1, 2, 2))
+	p <- ggplot2::ggplot() +
+		ggplot2::geom_point(data = pts, ggplot2::aes(time, obs, colour = color)) +
+		ggplot2::geom_line(data = fit, ggplot2::aes(time, indivFits, group = group, linetype = "indivFits"),
+											 colour = "#BA8FC9", linewidth = 0.6) +
+		ggplot2::scale_colour_identity(guide = "legend")
+	lineColours <- function(p) {
+		b <- ggplot2::ggplot_build(p)
+		isLine <- vapply(p$layers, function(l) inherits(l$geom, "GeomLine"), logical(1))
+		unique(b$data[[which(isLine)]]$colour)
+	}
+	expect_equal(lineColours(p), "#BA8FC9")                          # before: one colour
+
+	p2 <- .colorFitsByOccasion(p, "OCCevid")
+	expect_length(p2$layers, 2)                                        # curve replaced, not added
+	expect_equal(lineColours(p2), c("#4477AA", "#228833"))
+	expect_equal(p2$layers[[2]]$aes_params$linewidth, 0.6)            # line width kept
+
+	# unexpected structure (no curve layer, unknown occasion column): unchanged
+	pointsOnly <- ggplot2::ggplot(pts, ggplot2::aes(time, obs, colour = color)) + ggplot2::geom_point()
+	expect_identical(.colorFitsByOccasion(pointsOnly, "OCCevid"), pointsOnly)
+	expect_identical(.colorFitsByOccasion(p, "OCC"), p)
+})
+
+test_that(".occasionColors gives one colour per occasion, without red tones", {
+	cols <- .occasionColors(c("1", "2", "3"))
+	expect_named(cols, c("1", "2", "3"))
+	expect_equal(unname(cols), c("#4477AA", "#228833", "#CCBB44"))
+	expect_false(any(c("#EE6677", "#CC3311") %in% .occasionColors(as.character(1:10))))
+	expect_length(.occasionColors(as.character(1:12)), 12)            # recycled
 })
 
 test_that(".plotIndividualFitPanels merges settings and checks ids", {
