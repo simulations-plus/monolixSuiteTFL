@@ -171,15 +171,119 @@
 	names(vm)[unlist(vm)]
 }
 
-#' Subject ids of the loaded project
+#' Subjects and occasions of the loaded project
 #'
-#' Each subject once, in data order. With occasions, the table of individual
-#' parameters has one row per subject and occasion, so the ids are made unique.
+#' One row per subject, or per subject and occasion when the model has
+#' inter-occasion variability (IOV), in data order. The occasion columns are
+#' the variability levels below the subject (e.g. `OCCevid`), as named in the
+#' table of individual parameters.
 #'
-#' @return A character vector of subject ids.
+#' @return A data frame of character columns: `id`, then one column per
+#'   occasion level (none without IOV).
 #' @noRd
-.subjectIds <- function() {
-	unique(as.character(lixoftConnectors::getEstimatedIndividualParameters()[[1]]$id))
+.subjectOccasions <- function() {
+	ip      <- lixoftConnectors::getEstimatedIndividualParameters()[[1]]
+	levels  <- names(lixoftConnectors::getIndividualParameterModel()$variability)
+	occCols <- intersect(setdiff(levels, "id"), names(ip))
+	out     <- unique(ip[, c("id", occCols), drop = FALSE])
+	out[]   <- lapply(out, as.character)
+	rownames(out) <- NULL
+	out
+}
+
+#' Colours for occasions in individual-fit panels
+#'
+#' `.tflPalette()` without its red tones, which are too close to the red of the
+#' censored intervals (`#D44242`).
+#'
+#' @param levels Occasion values, in the order the colours are assigned.
+#' @return A named character vector of colours, one per level (recycled
+#'   beyond 10 levels).
+#' @noRd
+.occasionColors <- function(levels) {
+	pal <- setdiff(.tflPalette(), c("#EE6677", "#CC3311"))
+	stats::setNames(rep_len(pal, length(levels)), levels)
+}
+
+#' Colour the individual-fit curves by occasion
+#'
+#' With `splitOccasions = FALSE`, `plotIndividualFits()` colors obs points by
+#' occ (`stratify$color`), but draws all curves in one fixed colour. This
+#' replaces curve layer by same curve coloured like obs points of its
+#' occ: the occ -> colour pairs are read from the points layer (its
+#' `color` column), so curves and points always match, and the legend shows a
+#' point and a line per occasion.
+#'
+#' Relies on the connector's plot structure (points layer mapping `colour` with
+#' a `color` column; curve layer with `time`, `indivFits`, `group` and the
+#' occasion column). If it is not found, `p` is returned unchanged, i.e. the
+#' curves keep the connector's single colour.
+#'
+#' @param p A ggplot from `plotIndividualFits()` with occasions coloured.
+#' @param occCol Name of the occasion column, e.g. `"OCCevid"`.
+#' @return `p` with the curves coloured by occasion.
+#' @noRd
+.colorFitsByOccasion <- function(p, occCol) {
+	lyrData <- function(l) if (is.data.frame(l$data)) l$data else p$data
+	isPt  <- vapply(p$layers, function(l)
+		inherits(l$geom, "GeomPoint") && "colour" %in% names(l$mapping), logical(1))
+	isFit <- vapply(p$layers, function(l)
+		inherits(l$geom, "GeomLine") && "y" %in% names(l$mapping) &&
+			identical(rlang::as_label(l$mapping$y), "indivFits"), logical(1))
+	if (!any(isPt) || !any(isFit)) return(p)
+
+	pts <- lyrData(p$layers[[which(isPt)[1]]])
+	k   <- which(isFit)[1]
+	fit <- p$layers[[k]]
+	d   <- lyrData(fit)
+	if (!all(c(occCol, "color") %in% names(pts)) ||
+			!all(c(occCol, "time", "indivFits", "group") %in% names(d)))
+		return(p)
+
+	# occasion -> colour, as the connector assigned it to the points
+	key <- unique(pts[, c(occCol, "color"), drop = FALSE])
+	d$color <- key$color[match(as.character(d[[occCol]]), as.character(key[[occCol]]))]
+	lw <- fit$aes_params$linewidth %||% fit$aes_params$size %||% 0.6
+
+	p$layers <- p$layers[-k]
+	p + ggplot2::geom_line(data = d,
+												 ggplot2::aes(x = .data$time, y = .data$indivFits, group = .data$group,
+												 						 linetype = "indivFits", colour = .data$color),
+												 linewidth = lw)
+}
+
+#' Strip label of an individual-fit panel
+#'
+#' Labeller for the facet strip of `plotIndividualFits()`: "ID 1", or with
+#' occasions "ID 1 – OCCevid 2" (instead of the connector's "id, OCCevid: 1, 2").
+#'
+#' @param labels Data frame of facet values (`id`, occasion columns).
+#' @return A list with one character vector, as ggplot2 labellers return.
+#' @noRd
+.idStripLabeller <- function(labels) {
+	txt <- paste0("ID ", labels[["id"]])
+	for (oc in setdiff(names(labels), "id"))
+		txt <- paste0(txt, " – ", oc, " ", labels[[oc]])
+	list(txt)
+}
+
+#' Relabel the subject strip of an individual-fit panel
+#'
+#' Re-adds the panel's `facet_wrap()` with the same facets and free scales, and
+#' `.idStripLabeller()` as labeller. Plots without a wrapped facet are returned
+#' unchanged.
+#'
+#' @param p A ggplot from `plotIndividualFits()`.
+#' @return `p` with the relabelled strip.
+#' @noRd
+.relabelIdStrip <- function(p) {
+	if (!inherits(p$facet, "FacetWrap")) return(p)
+	fp     <- p$facet$params
+	scales <- if (isTRUE(fp$free$x) && isTRUE(fp$free$y)) "free"
+						else if (isTRUE(fp$free$x)) "free_x"
+						else if (isTRUE(fp$free$y)) "free_y"
+						else "fixed"
+	p + ggplot2::facet_wrap(fp$facets, scales = scales, labeller = .idStripLabeller)
 }
 
 #' Individual fit panels
@@ -189,7 +293,21 @@
 #' `colHeaders = c("Linear scale", "Semi-log scale")`, every row shows one
 #' subject on both scales.
 #'
-#' @param ids Subject ids to plot. `NULL` (default): all subjects.
+#' With inter-occasion variability, one row per subject and occasion: subject 1
+#' occasion 1, subject 1 occasion 2, subject 2 occasion 1, ... The strip above
+#' each panel reads "ID 1" or "ID 1 – OCCevid 2". Points and curve of each
+#' panel have the colour of its occasion (the same occasion has the same colour
+#' in every panel; with nested occasions, the innermost level), and the legend
+#' keys are grey, so the page legend reads "Observed data / Individual fits"
+#' whichever panel provides it. With `splitOccasions = FALSE`, one row per
+#' subject: each panel shows all occasions on one time axis, with points and
+#' curves coloured by occasion (same colours) and the occasions in the legend.
+#'
+#' @param ids Subject ids to plot, each with all its occasions. `NULL`
+#'   (default): all subjects.
+#' @param splitOccasions With occasions: `TRUE` (default) one row per subject
+#'   and occasion, `FALSE` one row per subject with all its occasions in each
+#'   panel. Ignored without occasions.
 #' @param timeUnit,concUnit Units for the axis titles, e.g. `"h"` and
 #'   `"mg/L"`. `NULL`: no unit.
 #' @param analyte Name of the analyte for the y-axis title, e.g.
@@ -201,22 +319,43 @@
 #' @param settings,stratify,preferences Lists merged over the defaults and
 #'   passed to `lixoftConnectors::plotIndividualFits()`. Default settings:
 #'   `grid = FALSE`, `legend = TRUE` and the axis titles from the units. `ylog`
-#'   is set by `scales`, and `stratify$individualSelection` by `ids`.
+#'   is set by `scales`, and `stratify$individualSelection` by `ids` (it
+#'   replaces a user's `individualSelection`). With occasions and
+#'   `splitOccasions = TRUE`, the occasion filter is added to a user's
+#'   `stratify$filter` (a list of pairs), and the occasion colour replaces
+#'   `preferences$obs$color` and `preferences$indivFits$color`. With
+#'   `splitOccasions = FALSE`, the connector setting `splitOccasions = FALSE`
+#'   and `stratify$color` / `stratify$colors` (the occasion) are set.
 #'
-#' @return A list of ggplots, `length(ids) * length(scales)` long.
+#' @return A list of ggplots: (number of subject-occasion rows) x
+#'   `length(scales)`.
 #' @noRd
 .plotIndividualFitPanels <- function(ids = NULL, timeUnit = NULL, concUnit = NULL,
 																		 analyte = NULL, scales = c("linear", "semilog"),
-																		 obsName = NULL, settings = list(), stratify = list(),
+																		 splitOccasions = TRUE, obsName = NULL,
+																		 settings = list(), stratify = list(),
 																		 preferences = list()) {
 	.checkLixoftConnectors(requireInitialized = TRUE)
 	scales <- match.arg(scales, c("linear", "semilog"), several.ok = TRUE)
 
-	allIds <- as.character(lixoftConnectors::getEstimatedIndividualParameters()[[1]]$id)
-	ids    <- if (is.null(ids)) allIds else as.character(ids)
+	allPairs <- .subjectOccasions()
+	occAll   <- setdiff(names(allPairs), "id")          # occasion columns of the project
+	split    <- length(occAll) > 0 && isTRUE(splitOccasions)
+	together <- length(occAll) > 0 && !isTRUE(splitOccasions)
+	# split: one row per subject and occasion; otherwise one row per subject
+	pairs   <- if (split) allPairs else unique(allPairs[, "id", drop = FALSE])
+	occCols <- setdiff(names(pairs), "id")
+	allIds  <- unique(pairs$id)
+	ids     <- if (is.null(ids)) allIds else as.character(ids)
 	unknown <- setdiff(ids, allIds)
 	if (length(unknown))
 		stop("Unknown subject id(s): ", paste(unknown, collapse = ", "), call. = FALSE)
+	# rows in the order of `ids`, occasions in data order within each subject
+	rows <- pairs[pairs$id %in% ids, , drop = FALSE]
+	rows <- rows[order(match(rows$id, ids)), , drop = FALSE]
+	# one colour per occasion (innermost level), the same in every panel and layout
+	colorCol  <- if (length(occAll)) occAll[length(occAll)] else NULL
+	occColors <- if (!is.null(colorCol)) .occasionColors(unique(allPairs[[colorCol]])) else NULL
 
 	if (is.null(analyte))
 		analyte <- obsName %||% unlist(lixoftConnectors::getObservationInformation()$name)[1]
@@ -225,14 +364,38 @@
 									 ylab = .withUnit(analyte, concUnit))
 
 	panels <- list()
-	for (i in ids) {
+	for (k in seq_len(nrow(rows))) {
+		# set, not merged: a user's individualSelection$indices would take
+		# precedence over ids, and unnamed filter lists cannot be merged
+		strat <- .panelArgs(user = stratify)
+		strat$individualSelection <- list(ids = rows$id[k])
+		prefs <- .panelArgs(user = preferences)
+		fixed <- list()
+		if (split) {
+			# this occasion only; points and curve in its colour
+			strat$filter <- c(strat$filter, lapply(occCols, function(oc) list(oc, rows[[oc]][k])))
+			col   <- occColors[[rows[[colorCol]][k]]]
+			prefs <- .panelArgs(prefs, fixed = list(obs = list(color = col), indivFits = list(color = col)))
+		}
+		if (together) {
+			# all occasions on one time axis; points coloured by occasion
+			fixed <- list(splitOccasions = FALSE)
+			strat$color  <- colorCol
+			strat$colors <- unname(occColors)
+		}
 		for (sc in scales) {
-			panels[[length(panels) + 1L]] <- lixoftConnectors::plotIndividualFits(
+			p <- lixoftConnectors::plotIndividualFits(
 				obsName     = obsName,
-				settings    = .panelArgs(defaults, settings, list(ylog = sc == "semilog")),
-				preferences = .panelArgs(user = preferences),
-				stratify    = .panelArgs(user = stratify,
-																 fixed = list(individualSelection = list(ids = i))))
+				settings    = .panelArgs(defaults, settings, c(fixed, list(ylog = sc == "semilog"))),
+				preferences = prefs,
+				stratify    = strat)
+			p <- .relabelIdStrip(p)
+			if (split)      # neutral legend keys: the strip names the occasion
+				p <- p + ggplot2::guides(colour = ggplot2::guide_legend(override.aes = list(colour = "grey30")))
+			if (together)   # curves like their points; occasion keys without the "Observed data" title
+				p <- .colorFitsByOccasion(p, colorCol) +
+					ggplot2::guides(colour = ggplot2::guide_legend(title = NULL))
+			panels[[length(panels) + 1L]] <- p
 		}
 	}
 	panels
