@@ -223,8 +223,12 @@
 
 		parameters <- parameters_with_eta
 	} else {
-		# Use all available parameters
-		parameters <- eta_cols
+		# Use all available parameters, in model order
+		base <- sub("^eta_", "", eta_cols)
+		if (settings$indivEstimate == "simulated" && !is.null(settings$variabilityLevel))
+			base <- sub(paste0("_", settings$variabilityLevel, "$"), "", base)
+		model_order <- names(lixoftConnectors::getIndividualParameterModel()$variability$id)
+		parameters  <- eta_cols[order(match(base, model_order))]   # unknown names last, stable
 	}
 
 	#-----------------------------------------------------------------------------
@@ -516,6 +520,9 @@ plotQQStandardizedRandomEffects <- function(parameters  = NULL,
 	#-----------------------------------------------------------------------------
 	# Combine data from all parameters into single long data frame for faceting
 	plot_data <- do.call(rbind, qq_data$plot_data_list)
+	# panels in the order of the parameters (model order, or as given by the
+	# user), not alphabetical
+	plot_data$parameter <- factor(plot_data$parameter, levels = names(qq_data$plot_data_list))
 
 	has_split <- length(unique(plot_data$split)) > 1
 	has_color_strat <- length(unique(plot_data$color)) > 1
