@@ -682,9 +682,10 @@
 #' built, i.e. its legend keys. Breaks, not drawn values: two keys drawn with
 #' the same value (e.g. observed and censored data, both shape 16) count twice,
 #' and fixed layer colours are not counted. Scales whose legend is switched off
-#' (scale guide, `guides()` or `legend.position = "none"`) are not counted.
-#' Used by `.assemblePages()` with `legendFrom = "auto"` to keep the most
-#' complete legend.
+#' (scale guide, `guides()` or `legend.position = "none"`) are not counted, nor
+#' scales that no layer shows in the legend (`show.legend = FALSE`, also per
+#' aesthetic). Used by `.assemblePages()` with `legendFrom = "auto"` to keep
+#' the most complete legend.
 #'
 #' @param p A ggplot.
 #' @return An integer; 0 when the plot cannot be built.
@@ -700,12 +701,24 @@
 		g <- plotGuides[[aes]]
 		!is.null(g) && (identical(g, "none") || inherits(g, "GuideNone"))
 	}
+	# whether a layer maps one of `aes` and shows it in the legend
+	# (show.legend: NA = default, TRUE, FALSE, or named per aesthetic)
+	shownBy <- function(l, aes) {
+		mapped <- c(names(l$mapping), if (isTRUE(l$inherit.aes)) names(p$mapping))
+		aes    <- intersect(aes, mapped)
+		if (!length(aes)) return(FALSE)
+		sl <- l$show.legend
+		if (is.null(sl) || length(sl) == 0) return(TRUE)
+		if (is.null(names(sl))) return(!isFALSE(sl[1]))
+		any(vapply(aes, function(a) !isFALSE(unname(sl[a])), logical(1)))
+	}
 	n <- 0L
 	for (sc in b$plot$scales$scales) {
 		aes <- intersect(sc$aesthetics, .legendAesthetics)
 		if (!length(aes)) next
 		if (identical(sc$guide, "none") || inherits(sc$guide, "GuideNone") ||
 				any(vapply(aes, off, logical(1)))) next
+		if (!any(vapply(p$layers, shownBy, logical(1), aes = aes))) next
 		breaks <- tryCatch(sc$get_breaks(), error = function(e) NULL)
 		n <- n + sum(!is.na(breaks))
 	}

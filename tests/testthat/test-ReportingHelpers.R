@@ -420,6 +420,17 @@ test_that(".legendSize counts drawn legend entries", {
 	fixedColour <- .legendPlot(mtcars[mtcars$cyl != 8, ]) +
 		ggplot2::geom_line(colour = "black")
 	expect_equal(.legendSize(fixedColour), 2)
+
+	# keys no layer shows in the legend do not count
+	hidden <- ggplot2::ggplot(mtcars, ggplot2::aes(wt, mpg, colour = factor(carb))) +
+		ggplot2::geom_point(show.legend = FALSE)
+	expect_equal(.legendSize(hidden), 0)
+	hiddenColour <- ggplot2::ggplot(mtcars, ggplot2::aes(wt, mpg, colour = factor(carb))) +
+		ggplot2::geom_point(show.legend = c(colour = FALSE))
+	expect_equal(.legendSize(hiddenColour), 0)
+	# ... so the page keeps the visible legend (3 entries), not the hidden one (6 groups)
+	page <- .assemblePages(list(hidden, .legendPlot()), ncol = 2, nrow = 1, footnote = FALSE)[[1]]
+	expect_equal(vapply(.pagePanels(page), .legendSize, numeric(1)), c(0, 3))
 })
 
 test_that(".colHeader sets a centred title and .padPage fills with spacers", {
