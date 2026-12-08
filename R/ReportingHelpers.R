@@ -22,14 +22,19 @@
 #' plots set those elements themselves (linewidth 0.15) and would otherwise keep
 #' a thinner axis than the monolixSuiteTFL plots.
 #'
-#' @param font Font family of all text.
+#' @param font Font family of all text. Default `"sans"`, a family every
+#'   graphics device knows: Arial on the Windows devices (png, the knitr
+#'   default for Word reports), Helvetica in PDF output. A named family such
+#'   as `"Arial"` needs a device that finds system fonts (e.g. ragg); the
+#'   `pdf()` device fails with "invalid font type" and the Windows `png()`
+#'   device warns.
 #' @param base Base font size in points. Axis and legend text use `base - 1`,
 #'   titles `base + 1`.
 #'
 #' @return A `ggplot2::theme()` object (not a complete theme, so the theme of
 #'   each plot is modified, not replaced).
 #' @noRd
-.reportTheme <- function(font = "Arial", base = 9) {
+.reportTheme <- function(font = "sans", base = 9) {
 	axisLine <- ggplot2::element_line(colour = "black", linewidth = 0.3)
 	ggplot2::theme(
 		text               = ggplot2::element_text(family = font, size = base),

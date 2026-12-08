@@ -13,14 +13,25 @@
 # theme, palette, labels
 
 test_that("reportTheme sets the most specific axis elements", {
-	th <- .reportTheme(font = "sans", base = 10)
+	th <- .reportTheme(base = 10)
 	expect_s3_class(th, "theme")
 	expect_equal(th$axis.line.x.bottom$linewidth, 0.3)
 	expect_equal(th$axis.line.y.left$linewidth, 0.3)
 	expect_equal(th$text$size, 10)
 	expect_equal(th$axis.text$size, 9)
 	expect_equal(th$plot.title$size, 11)
-	expect_equal(th$text$family, "sans")
+	expect_equal(th$text$family, "sans")                              # known to every device
+	expect_equal(.reportTheme(font = "Arial")$text$family, "Arial")   # opt-in
+})
+
+test_that("pages with the default theme print on a pdf() file device", {
+	# "Arial" made pdf() fail with "invalid font type" (review finding)
+	f <- withr::local_tempfile(fileext = ".pdf")
+	page <- .assemblePages(list(.legendPlot(), .plainPlot()), ncol = 2, nrow = 1,
+												 footnote = "Project source: x")[[1]]
+	grDevices::pdf(f)
+	on.exit(grDevices::dev.off(), add = TRUE)
+	expect_no_warning(expect_no_error(print(page)))
 })
 
 test_that("tflPalette returns n colors and recycles with a warning", {
@@ -468,9 +479,7 @@ test_that("assemblePages validates its arguments", {
 
 test_that("printPages writes a page break between pages only", {
 	withr::local_pdf(NULL)
-	# "sans": the null pdf device has no Arial
-	pages <- .assemblePages(rep(list(.plainPlot()), 3), ncol = 1, nrow = 1, footnote = FALSE,
-												 theme = .reportTheme(font = "sans"))
+	pages <- .assemblePages(rep(list(.plainPlot()), 3), ncol = 1, nrow = 1, footnote = FALSE)
 	out <- capture.output(res <- .printPages(pages))
 	expect_equal(sum(grepl("{{< pagebreak >}}", out, fixed = TRUE)), 2)
 	expect_identical(res, pages)

@@ -85,6 +85,7 @@ test_that("plotQQStandardizedRandomEffects labels the panels eta[parameter]", {
 	expect_no_error(suppressMessages(ggplot2::ggplot_build(p)))
 
 	# with a split: split labels stay text, parameter labels parsed
+	withr::local_pdf(NULL)    # ggplotGrob() draws; avoids an Rplots.pdf in the test folder
 	ps <- suppressMessages(plotQQStandardizedRandomEffects(stratify = list(split = "SEX")))
 	expect_no_error(suppressMessages(ggplot2::ggplotGrob(ps)))
 })
