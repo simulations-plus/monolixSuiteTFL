@@ -23,7 +23,7 @@ test_that("reportTheme sets the most specific axis elements", {
 	expect_equal(th$text$family, "sans")
 })
 
-test_that("tflPalette returns n colours and recycles with a warning", {
+test_that("tflPalette returns n colors and recycles with a warning", {
 	expect_length(.tflPalette(), 12)
 	expect_equal(.tflPalette(2), c("#4477AA", "#EE6677"))
 	expect_length(.tflPalette(0), 0)
@@ -161,7 +161,7 @@ test_that(".plotIndividualFitPanels makes one row per subject and occasion", {
 	# the user's filter is kept, the occasion filter added; individualSelection replaced
 	expect_equal(calls[[1]]$stratify$filter, list(list("TREAT", "A"), list("OCCevid", "1")))
 	expect_equal(calls[[1]]$stratify$individualSelection, list(ids = "2"))
-	# points and curve in the occasion colour (same occasion, same colour); other user preferences kept
+	# points and curve in the occasion color (same occasion, same color); other user preferences kept
 	obsCol <- vapply(calls, function(x) x$preferences$obs$color, character(1))
 	fitCol <- vapply(calls, function(x) x$preferences$indivFits$color, character(1))
 	expect_equal(obsCol, unname(.occasionColors(c("1", "2"))[occ]))
@@ -177,16 +177,16 @@ test_that(".plotIndividualFitPanels makes one row per subject and occasion", {
 	expect_equal(vapply(calls, function(x) x$stratify$individualSelection$ids, character(1)),
 							 c("2", "2", "1", "1"))
 	expect_true(all(vapply(calls, function(x) is.null(x$stratify$filter), logical(1))))
-	# all occasions on one time axis (connector setting), points coloured by occasion
+	# all occasions on one time axis (connector setting), points colored by occasion
 	expect_true(all(vapply(calls, function(x) identical(x$settings$splitOccasions, FALSE), logical(1))))
 	expect_equal(calls[[1]]$stratify$color, "OCCevid")
 	expect_equal(calls[[1]]$stratify$colors, unname(.occasionColors(c("1", "2"))))
-	expect_null(calls[[1]]$preferences$indivFits)                      # one curve colour per plot
+	expect_null(calls[[1]]$preferences$indivFits)                      # one curve color per plot
 })
 
 test_that(".colorFitsByOccasion colors the curves like the points of their occasion", {
-	# same structure as plotIndividualFits(): points map colour to a `color`
-	# column, the curve has a fixed colour and no colour mapping
+	# same structure as plotIndividualFits(): points map color to a `color`
+	# column, the curve has a fixed color and no color mapping
 	pts <- data.frame(time = c(1, 2, 11, 12), obs = c(1, 2, 1, 2), OCCevid = c("1", "1", "2", "2"),
 										color = c("#4477AA", "#4477AA", "#228833", "#228833"))
 	fit <- data.frame(time = c(1, 2, 11, 12), indivFits = c(1, 2, 1, 2), OCCevid = c("1", "1", "2", "2"),
@@ -196,16 +196,16 @@ test_that(".colorFitsByOccasion colors the curves like the points of their occas
 		ggplot2::geom_line(data = fit, ggplot2::aes(time, indivFits, group = group, linetype = "indivFits"),
 											 colour = "#BA8FC9", linewidth = 0.6) +
 		ggplot2::scale_colour_identity(guide = "legend")
-	lineColours <- function(p) {
+	lineColors <- function(p) {
 		b <- ggplot2::ggplot_build(p)
 		isLine <- vapply(p$layers, function(l) inherits(l$geom, "GeomLine"), logical(1))
 		unique(b$data[[which(isLine)]]$colour)
 	}
-	expect_equal(lineColours(p), "#BA8FC9")                          # before: one colour
+	expect_equal(lineColors(p), "#BA8FC9")                          # before: one color
 
 	p2 <- .colorFitsByOccasion(p, "OCCevid")
 	expect_length(p2$layers, 2)                                        # curve replaced, not added
-	expect_equal(lineColours(p2), c("#4477AA", "#228833"))
+	expect_equal(lineColors(p2), c("#4477AA", "#228833"))
 	expect_equal(p2$layers[[2]]$aes_params$linewidth, 0.6)            # line width kept
 
 	# unexpected structure (no curve layer, unknown occasion column): unchanged
@@ -214,7 +214,7 @@ test_that(".colorFitsByOccasion colors the curves like the points of their occas
 	expect_identical(.colorFitsByOccasion(p, "OCC"), p)
 })
 
-test_that(".occasionColors gives one colour per occasion, without red tones", {
+test_that(".occasionColors gives one color per occasion, without red tones", {
 	cols <- .occasionColors(c("1", "2", "3"))
 	expect_named(cols, c("1", "2", "3"))
 	expect_equal(unname(cols), c("#4477AA", "#228833", "#CCBB44"))
@@ -340,6 +340,32 @@ test_that(".plotRandomEffectsVsCovariatePanels returns one panel per parameter a
 
 	expect_error(.plotRandomEffectsVsCovariatePanels(parameters = "nope"), "No random effect")
 	expect_error(.plotRandomEffectsVsCovariatePanels(covariates = "nope"), "Unknown covariate\\(s\\): nope")
+})
+
+test_that("random-effect builders use simulated values and the report colors by default", {
+	withr::local_options(TFLMonolixSuite.verbose = FALSE)
+	.ensureProjectLoaded(.localProjectCopy())
+	# record what the builders pass to the connector
+	calls <- list()
+	record <- function(...) { a <- list(...); calls[[length(calls) + 1L]] <<- a[c("settings", "preferences")]; ggplot2::ggplot() }
+	local_mocked_bindings(plotRandomEffectsCorrelation = record, plotParametersVsCovariates = record,
+												.package = "lixoftConnectors")
+	d <- .tflPlotDefaults()
+
+	.plotRandomEffectsCorrelationPanels(c("V", "Cl"))
+	.plotRandomEffectsVsCovariatePanels(parameters = "V", covariates = "SEX")
+	expect_length(calls, 2)
+	for (cl in calls) expect_equal(cl$settings$indivEstimate, "simulated")
+	expect_equal(calls[[1]]$preferences, d["regressionLine"])
+	expect_equal(calls[[2]]$preferences, d[c("regressionLine", "boxplotOutlier")])
+
+	# the user can override both
+	calls <- list()
+	.plotRandomEffectsCorrelationPanels(c("V", "Cl"), settings = list(indivEstimate = "mode"),
+																			preferences = list(regressionLine = list(color = "red")))
+	expect_equal(calls[[1]]$settings$indivEstimate, "mode")
+	expect_equal(calls[[1]]$preferences$regressionLine$color, "red")
+	expect_equal(calls[[1]]$preferences$regressionLine$lineWidth, 0.5)   # rest of the default kept
 })
 
 ################################################################################
