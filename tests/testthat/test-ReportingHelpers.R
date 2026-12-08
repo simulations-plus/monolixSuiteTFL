@@ -253,21 +253,23 @@ test_that(".randomEffectParameters lists the parameters with a random effect", {
 test_that(".plotRandomEffectsCorrelationPanels returns one panel per pair", {
 	withr::local_options(TFLMonolixSuite.verbose = FALSE)
 	.ensureProjectLoaded(.localProjectCopy())
-	axes <- function(p) c(x = deparse(p$labels$x), y = deparse(p$labels$y))
+	# as.character(), not deparse(): in interactive sessions (keep.source = TRUE)
+	# the expressions carry source references, which deparse() writes out
+	axes <- function(p) c(x = as.character(p$labels$x), y = as.character(p$labels$y))
 
 	# 4 parameters -> 6 pairs, lower triangle: (ka, Tlag), (V, Tlag), (V, ka), ...
 	all <- suppressWarnings(.plotRandomEffectsCorrelationPanels())
 	expect_length(all, 6)
 	expect_true(all(vapply(all, inherits, logical(1), what = "ggplot")))
-	expect_equal(axes(all[[1]]), c(x = "expression(eta[Tlag])", y = "expression(eta[ka])"))
-	expect_equal(axes(all[[3]]), c(x = "expression(eta[ka])",   y = "expression(eta[V])"))
+	expect_equal(axes(all[[1]]), c(x = "eta[Tlag]", y = "eta[ka]"))
+	expect_equal(axes(all[[3]]), c(x = "eta[ka]",   y = "eta[V]"))
 
 	# selected parameters, in the given order; upper triangle swaps the axes
 	sel <- suppressWarnings(.plotRandomEffectsCorrelationPanels(c("V", "Cl", "ka")))
 	expect_length(sel, 3)
-	expect_equal(axes(sel[[1]]), c(x = "expression(eta[V])", y = "expression(eta[Cl])"))
+	expect_equal(axes(sel[[1]]), c(x = "eta[V]", y = "eta[Cl]"))
 	up <- suppressWarnings(.plotRandomEffectsCorrelationPanels(c("V", "Cl"), triangle = "upper"))
-	expect_equal(axes(up[[1]]), c(x = "expression(eta[Cl])", y = "expression(eta[V])"))
+	expect_equal(axes(up[[1]]), c(x = "eta[Cl]", y = "eta[V]"))
 
 	expect_error(.plotRandomEffectsCorrelationPanels(c("V", "nope")), "No random effect for parameter\\(s\\): nope")
 	expect_error(.plotRandomEffectsCorrelationPanels("V"), "At least 2 parameters")
@@ -320,7 +322,7 @@ test_that(".plotRandomEffectsVsCovariatePanels returns one panel per parameter a
 	.ensureProjectLoaded(.localProjectCopy())
 	covPanels <- function(...) suppressWarnings(suppressMessages(.plotRandomEffectsVsCovariatePanels(...)))
 	xlab <- function(p) as.character(p$labels$x)
-	ylab <- function(p) deparse(p$labels$y)
+	ylab <- function(p) as.character(p$labels$y)                     # not deparse(), see above
 
 	# PK_run01: 4 random effects; covariates AGE, HEIGHT, WEIGHT (continuous), DOSE, SEX (categorical)
 	all <- covPanels()
@@ -331,7 +333,7 @@ test_that(".plotRandomEffectsVsCovariatePanels returns one panel per parameter a
 	cont <- covPanels(parameters = c("V", "Cl"), type = "continuous")
 	expect_equal(vapply(cont, xlab, character(1)), rep(c("AGE", "HEIGHT", "WEIGHT"), 2))
 	expect_equal(vapply(cont, ylab, character(1)),
-							 rep(c("expression(eta[V])", "expression(eta[Cl])"), each = 3))
+							 rep(c("eta[V]", "eta[Cl]"), each = 3))
 	expect_length(covPanels(type = "categorical"), 4 * 2)
 
 	# explicit covariates, in the given order, with units where given
