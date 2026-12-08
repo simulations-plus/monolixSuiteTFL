@@ -89,6 +89,21 @@ test_that("plotQQStandardizedRandomEffects labels the panels eta[parameter]", {
 	expect_no_error(suppressMessages(ggplot2::ggplotGrob(ps)))
 })
 
+test_that("plotQQStandardizedRandomEffects orders the panels like the parameters", {
+	withr::local_options(TFLMonolixSuite.verbose = FALSE)
+	.ensureProjectLoaded(mono_project_1)
+	panelOrder <- function(p) {
+		l <- suppressMessages(ggplot2::ggplot_build(p))$layout$layout
+		as.character(l$parameter[order(l$PANEL)])
+	}
+	# all parameters: model order (PK_run01: Tlag, ka, V, Cl), not alphabetical
+	expect_equal(panelOrder(suppressMessages(plotQQStandardizedRandomEffects())),
+							 c("eta_Tlag", "eta_ka", "eta_V", "eta_Cl"))
+	# given parameters: in the given order
+	expect_equal(panelOrder(suppressMessages(plotQQStandardizedRandomEffects(parameters = c("Cl", "ka")))),
+							 c("eta_Cl", "eta_ka"))
+})
+
 test_that("plotQQStandardizedRandomEffects default preferences match .tflPlotDefaults()", {
 	prefs <- eval(formals(plotQQStandardizedRandomEffects)$preferences)
 	for (k in c("point", "identityLine", "confidenceInterval")) {
