@@ -1146,6 +1146,8 @@ tableNCAParameters <- function(projectFile          = NULL,
 #' @return A data.frame with summary statistics for each ratio parameter, optionally stratified.
 #'
 #' @examples
+#' \dontrun{
+#' # all examples need a loaded PKanalix project with NCA results
 #' # Overall summary (all subjects, no stratification):
 #' tableNCARatios()
 #'
@@ -1155,7 +1157,6 @@ tableNCAParameters <- function(projectFile          = NULL,
 #' # Stratified by DOSE and VISIT, results in long format:
 #' tableNCARatios(splitCovariates = c("DOSE", "VISIT"), useWideFormat = FALSE)
 #'
-#' \dontrun{
 #' # Restrict to specific subjects and covariate values
 #' tableNCARatios(filterCovariates = list(SEX = "Male"), filterIds = c(1, 2, 17))
 #'
@@ -1987,6 +1988,8 @@ listingAbbreviation <- function(projectFile   = NULL,
 #'   renamed accordingly (e.g. \code{ActualTime} -> "Actual time (h)").
 #'
 #' @examples
+#' \dontrun{
+#' # all examples need a loaded PKanalix project with NCA results
 #' # Default: actual time only
 #' listingNCAConcentration()
 #'
@@ -2000,7 +2003,6 @@ listingAbbreviation <- function(projectFile   = NULL,
 #' # and "Concentration (mg/L)"
 #' listingNCAConcentration(prettyLabels = TRUE, units = TRUE)
 #'
-#' \dontrun{
 #' # Restrict to specific subjects and covariate values
 #' listingNCAConcentration(
 #'   filterCovariates = list(TREAT = "A"),

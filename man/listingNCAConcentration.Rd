@@ -125,6 +125,8 @@ ID using \code{sep = "#"} to ensure unique identifiers.
 }
 }
 \examples{
+\dontrun{
+# all examples need a loaded PKanalix project with NCA results
 # Default: actual time only
 listingNCAConcentration()
 
@@ -138,7 +140,6 @@ listingNCAConcentration(splitCovariates = c("TREAT", "FOOD"), useNominalTime = T
 # and "Concentration (mg/L)"
 listingNCAConcentration(prettyLabels = TRUE, units = TRUE)
 
-\dontrun{
 # Restrict to specific subjects and covariate values
 listingNCAConcentration(
   filterCovariates = list(TREAT = "A"),

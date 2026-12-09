@@ -117,16 +117,17 @@
 #'   - Returns input unchanged if NA or empty
 #'
 #' @examples
-#' .formatUnits("h.ng.mL^-1")
+#' # internal function: ::: is needed when the package is attached
+#' monolixSuiteTFL:::.formatUnits("h.ng.mL^-1")
 #' # Returns: "h*ng/mL"
 #'
-#' .formatUnits("ng.mL^-1")
+#' monolixSuiteTFL:::.formatUnits("ng.mL^-1")
 #' # Returns: "ng/mL"
 #'
-#' .formatUnits("mL^-1")
+#' monolixSuiteTFL:::.formatUnits("mL^-1")
 #' # Returns: "1/mL"
 #'
-#' .formatUnits("h")
+#' monolixSuiteTFL:::.formatUnits("h")
 #' # Returns: "h"
 #'
 #' @seealso \code{\link{.addUnitsAliases}} which uses this helper internally
