@@ -10,9 +10,9 @@ plotQQStandardizedRandomEffects(
     legend = TRUE, grid = TRUE, level = 0.9, variabilityLevel = NULL, footnote = FALSE,
     ncol = 2),
   stratify = list(),
-  preferences = list(point = list(color = "#4682B4", size = 1.5), identityLine =
-    list(color = "#000000", linewidth = 0.7, label = "y = x line"), confidenceInterval =
-    list(color = "#000000", linewidth = 0.5, linetype = "dashed", label = "CI"))
+  preferences = list(point = list(color = "#4682B4", size = 1), identityLine = list(color
+    = "#000000", linewidth = 0.5, label = "y = x line"), confidenceInterval = list(color
+    = "#000000", linewidth = 0.5, linetype = "dashed", label = "CI"))
 )
 }
 \arguments{
@@ -37,9 +37,10 @@ occasion-level name as returned by
 \code{lixoftConnectors::getVariabilityLevels()} (e.g. \code{"OCC"}); run that
 function on the loaded project to discover the available names.
 \code{NULL} (default) plots the combined ID + occasion random effects.
-\item footnote: logical, add a footnote below the plot (and legend) with the
-Monolix project directory and R script path, styled like the table
-footers (small, italic, left-aligned) (default FALSE)
+\item footnote: logical, add a footnote below the plot (and legend) giving
+the project (\verb{Project source:}) and the script (\verb{Script source:}) the
+plot comes from, styled like the table footers (small, italic,
+left-aligned) (default FALSE)
 \item ncol: number of columns in facet layout (default 2)
 }}
 
@@ -65,11 +66,13 @@ e.g. \code{list(list("AGE", c(1,3)), list("FORM", "ref"))}}
 individual ids to display, e.g. \code{list(ids = c("101-01","101-02"))}}
 }}
 
-\item{preferences}{List of visual preferences:
+\item{preferences}{List of visual preferences. The defaults are those of the
+lixoftConnectors plots, so the plot can be combined with them in one
+figure:
 \itemize{
-\item point: list(color = "#4682B4", size = 1.5)
-\item identityLine: list(color = "#000000", linewidth = 0.8)
-\item confidenceInterval: list(color = "#000000", linewidth = 0.825, linetype = "dashed")
+\item point: list(color = "#4682B4", size = 1)
+\item identityLine: list(color = "#000000", linewidth = 0.5, label = "y = x line")
+\item confidenceInterval: list(color = "#000000", linewidth = 0.5, linetype = "dashed", label = "CI")
 }}
 }
 \value{

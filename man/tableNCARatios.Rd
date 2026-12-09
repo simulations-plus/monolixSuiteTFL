@@ -131,6 +131,8 @@ The function:
 }
 }
 \examples{
+\dontrun{
+# all examples need a loaded PKanalix project with NCA results
 # Overall summary (all subjects, no stratification):
 tableNCARatios()
 
@@ -140,7 +142,6 @@ tableNCARatios(splitCovariates = "DOSE", useWideFormat = TRUE)
 # Stratified by DOSE and VISIT, results in long format:
 tableNCARatios(splitCovariates = c("DOSE", "VISIT"), useWideFormat = FALSE)
 
-\dontrun{
 # Restrict to specific subjects and covariate values
 tableNCARatios(filterCovariates = list(SEX = "Male"), filterIds = c(1, 2, 17))
 

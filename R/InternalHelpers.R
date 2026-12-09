@@ -62,7 +62,7 @@ utils::globalVariables(c("."))
 			error = function(e) NULL
 		)
 		if (!is.null(knitr_input) && is.character(knitr_input) && nzchar(knitr_input)) {
-			return(knitr_input)
+			return(.quartoSourcePath(knitr_input))
 		}
 	}
 
@@ -93,6 +93,22 @@ utils::globalVariables(c("."))
 	}
 
 	return(NULL)
+}
+
+#' Replace knitr's intermediate file of a Quarto render by the .qmd
+#'
+#' Quarto renders `report.qmd` through an intermediate `report.rmarkdown`
+#' file, which is what `knitr::current_input()` returns. Footnotes must name
+#' the `.qmd`, so the `.rmarkdown` path is mapped back to it when that file
+#' exists.
+#'
+#' @param path Path returned by `knitr::current_input()`.
+#' @return The `.qmd` path, or `path` unchanged.
+#' @noRd
+.quartoSourcePath <- function(path) {
+	if (!grepl("\\.rmarkdown$", path, ignore.case = TRUE)) return(path)
+	qmd <- sub("\\.rmarkdown$", ".qmd", path, ignore.case = TRUE)
+	if (file.exists(qmd)) normalizePath(qmd, winslash = "/", mustWork = FALSE) else path
 }
 
 
@@ -863,10 +879,10 @@ utils::globalVariables(c("."))
 		"LLis"                = "LL\n(Imp. Sampling)",
 		"BICclin"             = "BICc\n(Linearization)",
 		"BICcis"              = "BICc\n(Imp. Sampling)",
-		"dLLlin"              = "ΔLL\n(Linearization)",
-		"dLLis"               = "ΔLL\n(Imp. Sampling)",
-		"dBICclin"            = "ΔBICc\n(Linearization)",
-		"dBICcis"             = "ΔBICc\n(Imp. Sampling)",
+		"dLLlin"              = "\u0394LL\n(Linearization)",
+		"dLLis"               = "\u0394LL\n(Imp. Sampling)",
+		"dBICclin"            = "\u0394BICc\n(Linearization)",
+		"dBICcis"             = "\u0394BICc\n(Imp. Sampling)",
 		"Run"                 = "Run",
 		"Reference"           = "Reference\nModel",
 		"Tested"              = "Tested\nRelationship",
@@ -874,8 +890,8 @@ utils::globalVariables(c("."))
 		"CovariateModel"      = "Covariate\nModel",
 		"LL"                  = "OFV\n(-2LL)",
 		"BICc"                = "BICc",
-		"dLL"                 = "ΔOFV",
-		"dBICc"               = "ΔBICc",
+		"dLL"                 = "\u0394OFV",
+		"dBICc"               = "\u0394BICc",
 		"Significant"         = "Significant",
 		"Improved"            = "BICc\nImproved",
 		"BestModel"           = "Best\nModel",

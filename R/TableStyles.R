@@ -662,15 +662,13 @@
 	# - project_source: the Monolix/PKanalix project the table is based on.
 	# - r_source: the .R/.Rmd/.qmd script that generated the data frame
 	#   (captured by helpers via .getRScriptPath() at table-creation time).
-	source_lines <- character(0)
-	if (!is.null(attrs$project_source)) {
-		source_lines <- c(source_lines, paste0("Project source: ", attrs$project_source))
-	}
-	if (!is.null(attrs$r_source)) {
-		source_lines <- c(source_lines, paste0("Script source: ", attrs$r_source))
-	}
-	if (length(source_lines) > 0) {
-		footnotes <- c(footnotes, paste(source_lines, collapse = "\n"))
+	# The text is built by .sourceCaption(), like the figure footnotes. A missing
+	# attribute is passed as "" so that .sourceCaption() shows no line instead of
+	# looking up the project currently loaded (which may not be the table's).
+	src <- .sourceCaption(projectSource = attrs$project_source %||% "",
+												scriptSource  = attrs$r_source       %||% "")
+	if (!is.null(src)) {
+		footnotes <- c(footnotes, src)
 	}
 	# -------------------------------------------------------------------------
 	# Future: Add more auto-footnote detection here

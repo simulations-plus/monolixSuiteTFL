@@ -22,6 +22,30 @@
 	paste0(sd_prefix, param_suffix)
 }
 
+#' Internal helper: plotmath label of an eta column
+#'
+#' Panel label "eta" with the parameter as subscript, as in the lixoftConnectors
+#' random-effect plots: "eta_ka" -> `eta[ka]`; for simulated estimates with a
+#' variabilityLevel, the level comes first as in the connector: "eta_V_ID" ->
+#' `eta[ID_V]`. The subscript is quoted, so any parameter name parses. Use with
+#' `ggplot2::label_parsed`.
+#'
+#' @param param Eta column name(s), e.g. "eta_ka".
+#' @param settings List with indivEstimate and variabilityLevel.
+#' @return Character vector of plotmath strings, e.g. `eta["ka"]`.
+#' @noRd
+.etaLabel <- function(param, settings = list()) {
+	sub_txt <- sub("^eta_", "", param)
+	level   <- settings$variabilityLevel
+	if (identical(settings$indivEstimate, "simulated") && !is.null(level)) {
+		suffix  <- paste0("_", level, "$")
+		atLevel <- grepl(suffix, sub_txt)
+		sub_txt[atLevel] <- paste0(level, "_", sub(suffix, "", sub_txt[atLevel]))
+	}
+	sub_txt <- gsub("([\"\\\\])", "\\\\\\1", sub_txt)        # escape quotes / backslashes
+	paste0("eta[\"", sub_txt, "\"]")
+}
+
 #' Internal helper: variability-SD component names contributing to an eta column
 #'
 #' At a selected level (simulated with `variabilityLevel` set to "ID" or an
@@ -199,8 +223,12 @@
 
 		parameters <- parameters_with_eta
 	} else {
-		# Use all available parameters
-		parameters <- eta_cols
+		# Use all available parameters, in model order
+		base <- sub("^eta_", "", eta_cols)
+		if (settings$indivEstimate == "simulated" && !is.null(settings$variabilityLevel))
+			base <- sub(paste0("_", settings$variabilityLevel, "$"), "", base)
+		model_order <- names(lixoftConnectors::getIndividualParameterModel()$variability$id)
+		parameters  <- eta_cols[order(match(base, model_order))]   # unknown names last, stable
 	}
 
 	#-----------------------------------------------------------------------------
@@ -391,9 +419,10 @@
 #'     `lixoftConnectors::getVariabilityLevels()` (e.g. `"OCC"`); run that
 #'     function on the loaded project to discover the available names.
 #'     `NULL` (default) plots the combined ID + occasion random effects.
-#'   - footnote: logical, add a footnote below the plot (and legend) with the
-#'     Monolix project directory and R script path, styled like the table
-#'     footers (small, italic, left-aligned) (default FALSE)
+#'   - footnote: logical, add a footnote below the plot (and legend) giving
+#'     the project (`Project source:`) and the script (`Script source:`) the
+#'     plot comes from, styled like the table footers (small, italic,
+#'     left-aligned) (default FALSE)
 #'   - ncol: number of columns in facet layout (default 2)
 #' @param stratify List with the stratification arguments:
 #'   \describe{
@@ -416,10 +445,12 @@
 #'     \item{individualSelection}{List with \code{ids}: character vector of
 #'       individual ids to display, e.g. \code{list(ids = c("101-01","101-02"))}}
 #'   }
-#' @param preferences List of visual preferences:
-#'   - point: list(color = "#4682B4", size = 1.5)
-#'   - identityLine: list(color = "#000000", linewidth = 0.8)
-#'   - confidenceInterval: list(color = "#000000", linewidth = 0.825, linetype = "dashed")
+#' @param preferences List of visual preferences. The defaults are those of the
+#'   lixoftConnectors plots, so the plot can be combined with them in one
+#'   figure:
+#'   - point: list(color = "#4682B4", size = 1)
+#'   - identityLine: list(color = "#000000", linewidth = 0.5, label = "y = x line")
+#'   - confidenceInterval: list(color = "#000000", linewidth = 0.5, linetype = "dashed", label = "CI")
 #' @return A ggplot object
 #' @export
 plotQQStandardizedRandomEffects <- function(parameters  = NULL,
@@ -433,10 +464,12 @@ plotQQStandardizedRandomEffects <- function(parameters  = NULL,
 																															 footnote           = FALSE,
 																															 ncol               = 2),
 																						stratify    = list(),
+																						# point, identityLine, confidenceInterval: same values as
+																						# .tflPlotDefaults() (the lixoftConnectors style), checked by a test
 																						preferences = list(point = list(color = "#4682B4",
-																																						size  = 1.5),
+																																						size  = 1),
 																															 identityLine = list(color     = "#000000",
-																															 										linewidth = 0.7,
+																															 										linewidth = 0.5,
 																															 										label     = "y = x line"),
 																															 confidenceInterval = list(color     = "#000000",
 																															 													linewidth = 0.5,
@@ -487,6 +520,9 @@ plotQQStandardizedRandomEffects <- function(parameters  = NULL,
 	#-----------------------------------------------------------------------------
 	# Combine data from all parameters into single long data frame for faceting
 	plot_data <- do.call(rbind, qq_data$plot_data_list)
+	# panels in the order of the parameters (model order, or as given by the
+	# user), not alphabetical
+	plot_data$parameter <- factor(plot_data$parameter, levels = names(qq_data$plot_data_list))
 
 	has_split <- length(unique(plot_data$split)) > 1
 	has_color_strat <- length(unique(plot_data$color)) > 1
@@ -542,6 +578,10 @@ plotQQStandardizedRandomEffects <- function(parameters  = NULL,
 	# axes/axis.labels need ggplot2 >= 3.5.0; added conditionally so 3.4.x still runs.
 	ax_args <- if (utils::packageVersion("ggplot2") >= "3.5.0")
 		list(axes = "all", axis.labels = "all_y") else list()
+	# parameter strips as eta with subscript (like the connector plots); split
+	# labels stay plain text
+	ax_args$labeller <- ggplot2::labeller(parameter = ggplot2::as_labeller(
+		function(x) .etaLabel(x, settings), default = ggplot2::label_parsed))
 	if (has_split) {
 		fg_args <- c(list(split ~ parameter, scales = "free"), ax_args)
 		p <- p + do.call(ggplot2::facet_grid, fg_args)
@@ -551,6 +591,7 @@ plotQQStandardizedRandomEffects <- function(parameters  = NULL,
 		p <- p + do.call(ggplot2::facet_wrap, fw_args)
 	}
 
+	axis_line <- ggplot2::element_line(color = "black", linewidth = .tflPlotDefaults()$axisLinewidth)
 	p <- p +
 		ggplot2::labs(x        = "Theoretical quantiles",
 				 y        = "Empirical quantiles of\nstandardized random effects",
@@ -560,8 +601,8 @@ plotQQStandardizedRandomEffects <- function(parameters  = NULL,
 		base_theme +
 		ggplot2::theme(legend.position  = if (settings$legend) "bottom" else "none",
 					legend.direction = "vertical",
-					axis.line   = ggplot2::element_line(color = "black"),
-					axis.ticks  = ggplot2::element_line(color = "black"),
+					axis.line   = axis_line,
+					axis.ticks  = axis_line,
 					strip.placement = "outside",
 					strip.background = ggplot2::element_blank())
 
@@ -636,14 +677,10 @@ plotQQStandardizedRandomEffects <- function(parameters  = NULL,
 	# the flextable footers (small, italic, left-aligned). Uses plot.caption so it
 	# stays at the bottom even if the legend is later moved (e.g. to the right).
 	if (isTRUE(settings$footnote)) {
-		proj <- tryCatch(lixoftConnectors::getProjectSettings()$directory,
-										 error = function(e) NULL)
-		rsrc <- tryCatch(.getRScriptPath(), error = function(e) NULL)
-		lines <- c(if (!is.null(proj) && nzchar(proj)) paste0("Monolix project: ", proj),
-							 if (!is.null(rsrc) && nzchar(rsrc)) paste0("R source: ", rsrc))
-		if (length(lines))
+		caption <- .sourceCaption()
+		if (!is.null(caption))
 			p <- p +
-				ggplot2::labs(caption = paste(lines, collapse = "\n")) +
+				ggplot2::labs(caption = caption) +
 				ggplot2::theme(plot.caption = ggplot2::element_text(size = 7, face = "italic", hjust = 0))
 	}
 
@@ -1128,15 +1165,18 @@ plotQQStandardizedRandomEffects <- function(parameters  = NULL,
 #'     \item{grid}{(logical) add (TRUE) / remove (FALSE) plot grid
 #'       (default TRUE).}
 #'     \item{footnote}{(logical) If TRUE add a footnote below the plot (and
-#'       below the legend) giving the Monolix project directory and the R script
-#'       path, styled like the table footers (small, italic, left-aligned)
-#'       (default FALSE).}
+#'       below the legend) giving the project (\code{Project source:}) and the
+#'       script (\code{Script source:}) the plot comes from, styled like the
+#'       table footers (small, italic, left-aligned) (default FALSE).}
 #'     \item{ncol}{(integer) number of columns for the x-axis facets when no
 #'       split is applied (default 4).}
 #'   }
 #'
 #' @param preferences (optional) List of visual preferences. Each element is a
-#'   list of the aesthetics for one plot component:
+#'   list of the aesthetics for one plot component. The defaults of
+#'   \code{point}, \code{censored}, \code{empPercentile}, \code{predPercentile}
+#'   and \code{outlier} are those of the lixoftConnectors residual plots, so the
+#'   plot can be combined with them in one figure.
 #'   \describe{
 #'     \item{point}{Observed |IWRES| dots: \code{color}, \code{size}.}
 #'     \item{censored}{Censored (BLQ) dots: \code{color}, \code{size}.}
@@ -1189,6 +1229,11 @@ plotQQStandardizedRandomEffects <- function(parameters  = NULL,
 #' interpreted dataset (\code{getInterpretedData}) and joined to the residuals by
 #' id and time; with \code{censoring = "simulated"} the BLQ residuals are drawn
 #' from the distribution truncated to the censoring interval.
+#'
+#' With a single \code{xaxis}, the plot has a regular x-axis title
+#' ("Time" or "Individual predictions"), which can be changed with
+#' \code{+ ggplot2::xlab()}, e.g. to add the unit. With both x-axes, the plot
+#' has one panel per x-axis, each labelled below its axis.
 #'
 #' @return A ggplot object.
 #'
@@ -1254,14 +1299,16 @@ plotAbsIWRESScatterPlot <- function(
 		ncol             = 4L),
 	stratify = list(),
 	preferences = list(
-		point          = list(color = "#4682B4", size = 1.5),
-		empPercentile  = list(color = "#1F78B4", linewidth = 0.7),
-		predPercentile = list(color = "#000000", linewidth = 0.7, linetype = "dashed"),
+		# point, censored, empPercentile, predPercentile, outlier: same values as
+		# .tflPlotDefaults() (the lixoftConnectors style), checked by a test
+		point          = list(color = "#4682B4", size = 1),
+		empPercentile  = list(color = "#4682B4", linewidth = 0.5),
+		predPercentile = list(color = "#000000", linewidth = 0.5, linetype = "dashed"),
 		predInterval   = list(medianFill = "#FF0000", medianAlpha = 0.2,
 													outerFill  = "#0080FF", outerAlpha  = 0.3),
-		outlier        = list(color = "#E31A1C", size = 2),
+		outlier        = list(color = "#FF0000", size = 2),
 		outlierArea    = list(fill = "#E31A1C", alpha = 0.5),
-		censored       = list(color = "#984EA3", size = 1.5),
+		censored       = list(color = "#D44242", size = 1),
 		spline         = list(color = "#eba213", linewidth = 0.8),
 		binLimit       = list(color = "#E31A1C", linewidth = 0.6, linetype = "solid"))){
 
@@ -1505,14 +1552,23 @@ plotAbsIWRESScatterPlot <- function(
 		lt_col[L_BINLIM] <- preferences$binLimit$color
 	}
 
-	# faceting: xaxis labels placed BELOW the panels, at the axis, with nice titles
-	xaxis_lab <- ggplot2::labeller(xaxis = c(time = "Time", prediction = "Individual predictions"))
-	if (has_split)
-		p <- p + ggplot2::facet_grid(split ~ xaxis, scales = facet_scales, switch = "x",
-												labeller = xaxis_lab)
-	else
-		p <- p + ggplot2::facet_wrap(~ xaxis, ncol = settings$ncol, scales = facet_scales,
-												strip.position = "bottom", labeller = xaxis_lab)
+	# faceting. One x-axis: a real x-axis title (so `+ xlab()` can change it, e.g.
+	# to add the unit) and facets only for the split. Two x-axes: one panel per
+	# x-axis, each labelled by a strip BELOW the panel, at the axis.
+	xaxis_titles <- c(time = "Time", prediction = "Individual predictions")
+	single_x     <- length(xaxis) == 1L
+	if (single_x) {
+		if (has_split)
+			p <- p + ggplot2::facet_grid(split ~ ., scales = facet_scales)
+	} else {
+		xaxis_lab <- ggplot2::labeller(xaxis = xaxis_titles)
+		if (has_split)
+			p <- p + ggplot2::facet_grid(split ~ xaxis, scales = facet_scales, switch = "x",
+													labeller = xaxis_lab)
+		else
+			p <- p + ggplot2::facet_wrap(~ xaxis, ncol = settings$ncol, scales = facet_scales,
+													strip.position = "bottom", labeller = xaxis_lab)
+	}
 
 	# scales: stratification colour (if any) + shape + linetype legends
 	if (has_color) {
@@ -1541,14 +1597,15 @@ plotAbsIWRESScatterPlot <- function(
 		p <- p + ggplot2::scale_fill_manual(values = fill_val, name = NULL, breaks = names(fill_val),
 															 guide = ggplot2::guide_legend(order = 3))
 
+	axis_line <- ggplot2::element_line(color = "black", linewidth = .tflPlotDefaults()$axisLinewidth)
 	p <- p +
-		ggplot2::labs(x = NULL, y = "|IWRES|") +
+		ggplot2::labs(x = if (single_x) xaxis_titles[[xaxis]] else NULL, y = "|IWRES|") +
 		base_theme +
 		ggplot2::theme(legend.position  = if (settings$legend) "bottom" else "none",
 					legend.box       = "vertical",     # stack the guides vertically
 					legend.direction = "vertical",     # stack keys within each guide
-					axis.line        = ggplot2::element_line(color = "black"),  # theme_minimal omits axes
-					axis.ticks       = ggplot2::element_line(color = "black"),
+					axis.line        = axis_line,      # theme_minimal omits axes
+					axis.ticks       = axis_line,
 					strip.placement  = "outside",      # xaxis strip sits below the axis
 					strip.background  = ggplot2::element_blank())
 
@@ -1556,14 +1613,10 @@ plotAbsIWRESScatterPlot <- function(
 	# the flextable footers (small, italic, left-aligned). Uses plot.caption so it
 	# stays at the bottom even if the legend is later moved (e.g. to the right).
 	if (isTRUE(settings$footnote)) {
-		proj <- tryCatch(lixoftConnectors::getProjectSettings()$directory,
-										 error = function(e) NULL)
-		rsrc <- tryCatch(.getRScriptPath(), error = function(e) NULL)
-		lines <- c(if (!is.null(proj) && nzchar(proj)) paste0("Monolix project: ", proj),
-							 if (!is.null(rsrc) && nzchar(rsrc)) paste0("R source: ", rsrc))
-		if (length(lines))
+		caption <- .sourceCaption()
+		if (!is.null(caption))
 			p <- p +
-				ggplot2::labs(caption = paste(lines, collapse = "\n")) +
+				ggplot2::labs(caption = caption) +
 				ggplot2::theme(plot.caption = ggplot2::element_text(size = 7, face = "italic", hjust = 0))
 	}
 

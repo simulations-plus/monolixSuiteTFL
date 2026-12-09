@@ -63,6 +63,110 @@ test_that("plotQQStandardizedRandomEffects shows no shape key when points are co
 	expect_no_message(ggplot2::ggplot_build(p_col))
 })
 
+test_that(".etaLabel writes eta with the parameter as subscript, like the connector", {
+	expect_equal(.etaLabel(c("eta_ka", "eta_Cl")), c("eta[\"ka\"]", "eta[\"Cl\"]"))
+	# simulated at a variability level: level first, as in the connector (eta[ID_V])
+	sim <- list(indivEstimate = "simulated", variabilityLevel = "OCC")
+	expect_equal(.etaLabel("eta_V_OCC", sim), "eta[\"OCC_V\"]")
+	expect_equal(.etaLabel("eta_V_ID", list(indivEstimate = "mode", variabilityLevel = "ID")),
+							 "eta[\"V_ID\"]")                                    # level only for simulated
+	# any name parses (quoted subscript)
+	for (lab in .etaLabel(c("eta_V.1", "eta_k a", "eta_a\"b")))
+		expect_no_error(parse(text = lab))
+})
+
+test_that("plotQQStandardizedRandomEffects labels the panels eta[parameter]", {
+	withr::local_options(TFLMonolixSuite.verbose = FALSE)
+	.ensureProjectLoaded(mono_project_1)
+	p <- suppressMessages(plotQQStandardizedRandomEffects())
+	lab <- p$facet$params$labeller(data.frame(parameter = c("eta_ka", "eta_V")))
+	expect_equal(vapply(lab[[1]], function(e) deparse(e[[1]]), character(1)),
+							 c("eta[\"ka\"]", "eta[\"V\"]"))                       # parsed expressions
+	expect_no_error(suppressMessages(ggplot2::ggplot_build(p)))
+
+	# with a split: split labels stay text, parameter labels parsed
+	withr::local_pdf(NULL)    # ggplotGrob() draws; avoids an Rplots.pdf in the test folder
+	ps <- suppressMessages(plotQQStandardizedRandomEffects(stratify = list(split = "SEX")))
+	expect_no_error(suppressMessages(ggplot2::ggplotGrob(ps)))
+})
+
+test_that("plotQQStandardizedRandomEffects orders the panels like the parameters", {
+	withr::local_options(TFLMonolixSuite.verbose = FALSE)
+	.ensureProjectLoaded(mono_project_1)
+	panelOrder <- function(p) {
+		l <- suppressMessages(ggplot2::ggplot_build(p))$layout$layout
+		as.character(l$parameter[order(l$PANEL)])
+	}
+	# all parameters: model order (PK_run01: Tlag, ka, V, Cl), not alphabetical
+	expect_equal(panelOrder(suppressMessages(plotQQStandardizedRandomEffects())),
+							 c("eta_Tlag", "eta_ka", "eta_V", "eta_Cl"))
+	# given parameters: in the given order
+	expect_equal(panelOrder(suppressMessages(plotQQStandardizedRandomEffects(parameters = c("Cl", "ka")))),
+							 c("eta_Cl", "eta_ka"))
+})
+
+test_that("plotQQStandardizedRandomEffects default preferences match .tflPlotDefaults()", {
+	prefs <- eval(formals(plotQQStandardizedRandomEffects)$preferences)
+	for (k in c("point", "identityLine", "confidenceInterval")) {
+		d <- .tflPlotDefaults()[[k]]
+		expect_equal(prefs[[k]][names(d)], d, info = k)   # the plot adds a legend label
+	}
+})
+
+test_that("plotQQStandardizedRandomEffects footnote uses the report wording", {
+	withr::local_options(TFLMonolixSuite.verbose = FALSE)
+	.ensureProjectLoaded(mono_project_1)
+	p <- suppressMessages(plotQQStandardizedRandomEffects(settings = list(footnote = TRUE)))
+	expect_match(p$labels$caption, "^Project source: ")
+	expect_no_match(p$labels$caption, "Monolix project:|R source:")
+})
+
+################################################################################
+# plotAbsIWRESScatterPlot() style, axis title, footnote
+################################################################################
+test_that("plotAbsIWRESScatterPlot default preferences match .tflPlotDefaults()", {
+	prefs <- eval(formals(plotAbsIWRESScatterPlot)$preferences)
+	for (k in c("point", "censored", "empPercentile", "predPercentile", "outlier"))
+		expect_equal(prefs[[k]], .tflPlotDefaults()[[k]], info = k)
+})
+
+test_that("plotAbsIWRESScatterPlot has a real x-axis title for a single x-axis", {
+	withr::local_options(TFLMonolixSuite.verbose = FALSE)
+	.ensureProjectLoaded(mono_project_1)
+
+	# one x-axis: regular axis title, no facet strip
+	p_time <- suppressMessages(plotAbsIWRESScatterPlot(xaxis = "time"))
+	expect_equal(p_time$labels$x, "Time")
+	expect_s3_class(p_time$facet, "FacetNull")
+	p_pred <- suppressMessages(plotAbsIWRESScatterPlot(xaxis = "prediction"))
+	expect_equal(p_pred$labels$x, "Individual predictions")
+	expect_equal((p_pred + ggplot2::xlab("IPRED (mg/L)"))$labels$x, "IPRED (mg/L)")
+
+	# one x-axis with a split: facets by split only
+	p_split <- suppressMessages(plotAbsIWRESScatterPlot(xaxis = "time", stratify = list(split = "WEIGHT")))
+	expect_equal(p_split$labels$x, "Time")
+	expect_s3_class(p_split$facet, "FacetGrid")
+	expect_no_error(suppressMessages(ggplot2::ggplot_build(p_split)))
+
+	# both x-axes: one panel per x-axis, labelled by strips
+	p_both <- suppressMessages(plotAbsIWRESScatterPlot())
+	expect_s3_class(p_both$facet, "FacetWrap")
+	expect_null(p_both$labels$x)
+})
+
+test_that("plotAbsIWRESScatterPlot footnote and legend use the report wording", {
+	withr::local_options(TFLMonolixSuite.verbose = FALSE)
+	.ensureProjectLoaded(mono_project_1)
+
+	p <- suppressMessages(plotAbsIWRESScatterPlot(xaxis = "time",
+																								settings = list(footnote = TRUE, legend = TRUE)))
+	expect_match(p$labels$caption, "^Project source: ")
+
+	shapes <- ggplot2::ggplot_build(p)$plot$scales$get_scales("shape")$get_labels()
+	expect_true("Observed data" %in% shapes)
+	expect_false("Censored Data" %in% shapes)   # sentence case, like "Observed data"
+})
+
 ################################################################################
 # Stratification by an occasion in a project without covariates
 # (fixture: doseIntervals_as_Occ, occasion DOSE_OCC from Data Formatting, no
