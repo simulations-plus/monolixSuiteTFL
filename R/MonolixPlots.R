@@ -25,9 +25,9 @@
 #' Internal helper: plotmath label of an eta column
 #'
 #' Panel label "eta" with the parameter as subscript, as in the lixoftConnectors
-#' random-effect plots: "eta_ka" -> eta[ka]; for simulated estimates with a
+#' random-effect plots: "eta_ka" -> `eta[ka]`; for simulated estimates with a
 #' variabilityLevel, the level comes first as in the connector: "eta_V_ID" ->
-#' eta[ID_V]. The subscript is quoted, so any parameter name parses. Use with
+#' `eta[ID_V]`. The subscript is quoted, so any parameter name parses. Use with
 #' `ggplot2::label_parsed`.
 #'
 #' @param param Eta column name(s), e.g. "eta_ka".

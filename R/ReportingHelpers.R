@@ -277,7 +277,7 @@
 .idStripLabeller <- function(labels) {
 	txt <- paste0("ID ", labels[["id"]])
 	for (oc in setdiff(names(labels), "id"))
-		txt <- paste0(txt, " – ", oc, " ", labels[[oc]])
+		txt <- paste0(txt, " ", intToUtf8(0x2013L), " ", oc, " ", labels[[oc]])   # en dash, ASCII-only code
 	list(txt)
 }
 

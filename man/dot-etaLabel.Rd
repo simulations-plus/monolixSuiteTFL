@@ -16,9 +16,9 @@ Character vector of plotmath strings, e.g. \code{eta["ka"]}.
 }
 \description{
 Panel label "eta" with the parameter as subscript, as in the lixoftConnectors
-random-effect plots: "eta_ka" -> eta\link{ka}; for simulated estimates with a
+random-effect plots: "eta_ka" -> \code{eta[ka]}; for simulated estimates with a
 variabilityLevel, the level comes first as in the connector: "eta_V_ID" ->
-eta\link{ID_V}. The subscript is quoted, so any parameter name parses. Use with
+\code{eta[ID_V]}. The subscript is quoted, so any parameter name parses. Use with
 \code{ggplot2::label_parsed}.
 }
 \keyword{internal}
