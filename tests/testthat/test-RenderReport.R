@@ -322,14 +322,20 @@ test_that("renderReport repairs the tables of a render without comments, and can
 	expectRepairedDocx(res2$file, comments = 0)
 })
 
-test_that("renderReport repairs an output_file, which Quarto writes to the working directory", {
+test_that("renderReport repairs an output_file, wherever Quarto writes it", {
 	skipUnlessQuarto()
 	qmd <- localFixture()
 	wd <- withr::local_tempdir()
 	withr::local_dir(wd)
 	res <- renderReport(qmd, output_file = "named.docx", quiet = TRUE)
 	expect_equal(nrow(res), 1L)
-	expect_equal(res$file, normalizePath(file.path(wd, "named.docx"), winslash = "/"))
+	# Depending on the Quarto version, output_file goes to the working directory or
+	# next to the input (e.g. Quarto 1.6.42); renderReport() searches both. Folders
+	# are normalized while they exist, so short (8.3) and long Windows paths match.
+	folders <- normalizePath(c(wd, dirname(qmd)), winslash = "/")
+	expect_true(file.exists(res$file))
+	expect_true(normalizePath(dirname(res$file), winslash = "/") %in% folders)
+	expect_equal(basename(res$file), "named.docx")
 	expect_equal(res$cellsClosed, 1L)
 	expectRepairedDocx(res$file, comments = 2)
 })
