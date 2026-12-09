@@ -131,7 +131,7 @@
 #' # Returns: "h"
 #'
 #' @seealso \code{\link{.addUnitsAliases}} which uses this helper internally
-#'
+#' @noRd
 .formatUnits <- function(unit_string) {
 	if (is.na(unit_string) || unit_string == "") return(unit_string)
 

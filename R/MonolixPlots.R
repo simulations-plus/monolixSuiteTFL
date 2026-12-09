@@ -33,7 +33,7 @@
 #' @param param Eta column name(s), e.g. "eta_ka".
 #' @param settings List with indivEstimate and variabilityLevel.
 #' @return Character vector of plotmath strings, e.g. `eta["ka"]`.
-#' @keywords internal
+#' @noRd
 .etaLabel <- function(param, settings = list()) {
 	sub_txt <- sub("^eta_", "", param)
 	level   <- settings$variabilityLevel
